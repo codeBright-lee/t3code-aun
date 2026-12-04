@@ -37,6 +37,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as SessionStore from "./SessionStore.ts";
+import * as AunPeerSessions from "../network/AunPeerSessions.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
@@ -335,6 +336,10 @@ export const layer = HttpApiBuilder.group(
               sessions.cookieName,
               sessions.legacyCookieName,
             );
+            const aunPeers = Option.getOrUndefined(
+              yield* Effect.serviceOption(AunPeerSessions.AunPeerSessions),
+            );
+            const aunPeer = aunPeers?.capture(request);
             const result = yield* serverAuth.createBrowserSession(
               args.payload.credential,
               deriveAuthClientMetadata({ request }),
@@ -343,6 +348,29 @@ export const layer = HttpApiBuilder.group(
                 ? previousCredential.token
                 : undefined,
             );
+            if (aunPeers !== undefined && aunPeer !== undefined) {
+              const session = yield* sessions
+                .verify(result.sessionToken)
+                .pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("access_token_issuance_failed", error),
+                  ),
+                );
+              yield* aunPeers
+                .bind(aunPeer, session.sessionId)
+                .pipe(
+                  Effect.catch((error) =>
+                    sessions
+                      .revoke(session.sessionId)
+                      .pipe(
+                        Effect.ignore,
+                        Effect.andThen(
+                          failEnvironmentInternal("access_token_issuance_failed", error),
+                        ),
+                      ),
+                  ),
+                );
+            }
             const cookieName = result.cookieName ?? sessions.cookieName;
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
@@ -423,7 +451,11 @@ export const layer = HttpApiBuilder.group(
                 proof.consume,
               );
             }
-            return yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            const aunPeers = Option.getOrUndefined(
+              yield* Effect.serviceOption(AunPeerSessions.AunPeerSessions),
+            );
+            const aunPeer = aunPeers?.capture(request);
+            const result = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
               args.payload.subject_token,
               requestedScopes,
               deriveAuthClientMetadata({
@@ -438,6 +470,30 @@ export const layer = HttpApiBuilder.group(
               }),
               proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
             );
+            if (aunPeers !== undefined && aunPeer !== undefined) {
+              const session = yield* sessions
+                .verify(result.access_token)
+                .pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("access_token_issuance_failed", error),
+                  ),
+                );
+              yield* aunPeers
+                .bind(aunPeer, session.sessionId)
+                .pipe(
+                  Effect.catch((error) =>
+                    sessions
+                      .revoke(session.sessionId)
+                      .pipe(
+                        Effect.ignore,
+                        Effect.andThen(
+                          failEnvironmentInternal("access_token_issuance_failed", error),
+                        ),
+                      ),
+                  ),
+                );
+            }
+            return result;
           },
           traceRelayRequest,
           Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>

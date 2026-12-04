@@ -21,7 +21,7 @@ import {
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -4123,4 +4123,28 @@ it.effect("publishes edits made before the restored settings watch is registered
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("atomically authorizes a scanned AUN peer only for the same enabled host", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsModule.ServerSettingsService;
+    yield* settings.updateSettings({
+      aunNetwork: { enabled: true, aid: "linux.agentid.cn", allowedPeers: [] },
+    });
+    yield* Effect.all(
+      [
+        settings.authorizeAunPeer("linux.agentid.cn", "phone1.agentid.cn"),
+        settings.authorizeAunPeer("linux.agentid.cn", "phone2.agentid.cn"),
+      ],
+      { concurrency: "unbounded" },
+    );
+    expect((yield* settings.getSettings).aunNetwork.allowedPeers).toEqual([
+      "phone1.agentid.cn",
+      "phone2.agentid.cn",
+    ]);
+    expect(
+      yield* settings.authorizeAunPeer("wrong.agentid.cn", "evil.agentid.cn").pipe(Effect.result),
+    ).toMatchObject({ _tag: "Failure" });
+    expect((yield* settings.getSettings).aunNetwork.allowedPeers).not.toContain("evil.agentid.cn");
+  }).pipe(Effect.provide(ServerSettingsModule.ServerSettingsService.layerTest())),
 );

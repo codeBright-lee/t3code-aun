@@ -458,6 +458,7 @@ function makeMutableServerSettingsService(
           return next;
         }),
       updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
+      authorizeAunPeer: () => Effect.die("Unexpected AUN peer authorization"),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       get streamChanges() {
         return Stream.fromPubSub(changes);

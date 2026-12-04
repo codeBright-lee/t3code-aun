@@ -34,14 +34,18 @@
     "generate:expo-schema": "node scripts/fetch-expo-schema.ts"
   },
   "dependencies": {
+    "@agentunion/fastaun": "0.5.47",
     "@anthropic-ai/claude-agent-sdk": "^0.3.321",
     "@cursor/sdk": "1.5.3",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@ff-labs/fff-node": "0.11.0",
     "@muse-code/sdk": "1.4.6",
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
     "@t3tools/issue-tracker-jira": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",
+    "@t3tools/network-aun": "workspace:*",
     "@t3tools/provider-acp": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
@@ -74,6 +78,7 @@
     "stream-json": "3.7.0",
     "transcribe-cpp": "0.4.1",
     "undici": "catalog:",
+    "ws": "catalog:",
     "yaml": "catalog:",
     "yauzl": "^3.4.0",
     "zod": "^4.6.5"

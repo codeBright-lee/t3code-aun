@@ -3,6 +3,10 @@ import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgr
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
+import * as AunPeerSessions from "./network/AunPeerSessions.ts";
+import * as AunSharing from "./network/AunSharing.ts";
+import * as AunEnrollment from "./network/AunEnrollment.ts";
+import * as AunEnrollmentHttp from "./network/AunEnrollmentHttp.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -594,6 +598,7 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
 
 const layerAuth = EnvironmentAuth.layer.pipe(
+  Layer.provideMerge(AunPeerSessions.layer.pipe(Layer.provide(ServerSecretStore.layer))),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -879,6 +884,15 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+  Layer.provideMerge(
+    AunEnrollment.layer.pipe(
+      Layer.provideMerge(AunSharing.layer),
+      Layer.provide(layerAuth),
+      Layer.provide(layerServerSettings),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ManagedPolicy.layer),
+    ),
+  ),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -910,6 +924,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),
+      Layer.provide(AunEnrollmentHttp.layer),
       Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
@@ -994,6 +1009,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
+  Layer.provide(AunPeerSessions.layerCaptureRequest),
   Layer.provide(ServerHttp.layerBrowserApiCors),
   Layer.provide(ServerHttp.layerHttpCompression),
 );
@@ -1435,6 +1451,22 @@ const layerMakeServer = Layer.unwrap(
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
     const layerServerApplication = Layer.mergeAll(
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          const sharing = yield* AunSharing.AunSharing;
+          yield* ServerActivation.forkParked(
+            Effect.gen(function* () {
+              const server = yield* HttpServer.HttpServer;
+              const address = server.address;
+              if (typeof address === "string" || !("port" in address)) return;
+              yield* sharing.run({
+                host: loopbackUrlHostForAddress(address).replace(/^\[|\]$/gu, ""),
+                port: address.port,
+              });
+            }),
+          );
+        }),
+      ),
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,

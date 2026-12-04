@@ -41,6 +41,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AunPeerSessions from "../network/AunPeerSessions.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
@@ -823,6 +824,9 @@ export const make = Effect.gen(function* () {
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
+  const aunPeers = Option.getOrUndefined(
+    yield* Effect.serviceOption(AunPeerSessions.AunPeerSessions),
+  );
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const descriptor = yield* policy.getDescriptor();
@@ -900,6 +904,14 @@ export const make = Effect.gen(function* () {
       );
     }
     return authenticateToken(credential.token).pipe(
+      Effect.filterOrFail(
+        (session) =>
+          aunPeers === undefined || aunPeers.permits(aunPeers.capture(request), session.sessionId),
+        () =>
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "AUN device session is not authorized.",
+          }),
+      ),
       Effect.flatMap((session) => {
         if (session.proofKeyThumbprint) {
           if (!dpopToken || dpopToken !== credential.token) {
@@ -1593,6 +1605,14 @@ export const make = Effect.gen(function* () {
           const session = yield* sessions
             .verifyWebSocketToken(websocketTicket)
             .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+          if (
+            aunPeers !== undefined &&
+            !aunPeers.permits(aunPeers.capture(request), session.sessionId)
+          ) {
+            return yield* new ServerAuthInvalidCredentialError({
+              diagnostic: "AUN device session is not authorized.",
+            });
+          }
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
               diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,

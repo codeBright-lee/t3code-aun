@@ -231,6 +231,10 @@
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
     },
+    "./aunEnrollment": {
+      "types": "./src/aunEnrollment.ts",
+      "import": "./src/aunEnrollment.ts"
+    },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",
       "import": "./src/desktopBootstrapToken.ts"

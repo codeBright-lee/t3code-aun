@@ -7,6 +7,7 @@ import type {
   AuthCreatePairingCredentialInput,
   AuthRevokeClientSessionInput,
   AuthRevokePairingLinkInput,
+  AunEnrollmentCreateInput,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -90,6 +91,17 @@ export function createAuthEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
 ) {
   return {
+    createAunEnrollment: createEnvironmentCommand(runtime, {
+      label: "environment-data:server:aun-create-enrollment",
+      execute: (input: AunEnrollmentCreateInput) =>
+        executeConnectedEnvironmentHttpRequest({
+          group: "aun",
+          method: "POST",
+          url: (urls) => urls.createEnrollment(),
+          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+          request: ({ client, headers }) => client.createEnrollment({ headers, payload: input }),
+        }),
+    }),
     createPairingCredential: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-create-pairing-credential",
       execute: (input: AuthCreatePairingCredentialInput) =>

@@ -3,6 +3,8 @@
 const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   // Cursor ships computed Webpack imports and platform helper packages.
   "@cursor/sdk",
+  // AUN loads its certificate files and transport worker beside its installed modules.
+  "@agentunion/fastaun",
   // Playwright reads package.json and browsers.json beside its runtime modules.
   "playwright-core",
   "node-pty",
@@ -34,10 +36,44 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
   "@fastify/busboy",
 ] as const;
 
+const AUN_RUNTIME_DEPENDENCIES = [
+  "@noble/curves",
+  "@noble/hashes",
+  "imapflow",
+  "nodemailer",
+  "ws",
+  "yaml",
+  "@zone-eu/mailsplit",
+  "libbase64",
+  "libmime",
+  "encoding-japanese",
+  "iconv-lite",
+  "safer-buffer",
+  "libqp",
+  "pino",
+  "atomic-sleep",
+  "on-exit-leak-free",
+  "pino-abstract-transport",
+  "split2",
+  "pino-std-serializers",
+  "process-warning",
+  "quick-format-unescaped",
+  "real-require",
+  "safe-stable-stringify",
+  "@pinojs/redact",
+  "sonic-boom",
+  "thread-stream",
+  "socks",
+  "ip-address",
+  "smart-buffer",
+] as const;
+
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
-    CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
+    [...CURSOR_RUNTIME_DEPENDENCIES, ...AUN_RUNTIME_DEPENDENCIES].some(
+      (name) => id === name || id.startsWith(`${name}/`),
+    )
   );
 }
 

@@ -53,6 +53,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
+    "@agentunion/fastaun-browser": "0.5.47",
     "@clerk/expo": "catalog:",
     "@clerk/expo-native-components": "0.4.8",
     "@effect/atom-react": "catalog:",
@@ -74,10 +75,12 @@
     "@react-navigation/native-stack": "7.21.0",
     "@t3tools/client-runtime": "workspace:*",
     "@t3tools/contracts": "workspace:*",
+    "@t3tools/mobile-aun-loopback": "file:./modules/t3-aun-loopback",
     "@t3tools/mobile-highlights-native": "file:./modules/t3-highlights",
     "@t3tools/mobile-review-diff-native": "file:./modules/t3-review-diff",
     "@t3tools/mobile-source-text": "file:./modules/t3-source-text",
     "@t3tools/mobile-terminal-native": "file:./modules/t3-terminal",
+    "@t3tools/network-aun": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "@tabler/icons-react-native": "^3.44.0",
     "clsx": "^2.1.1",

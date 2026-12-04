@@ -1,0 +1,10 @@
+{
+  "name": "@t3tools/mobile-aun-loopback",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.ts",
+  "types": "index.ts",
+  "scripts": {
+    "test": "node scripts/test.mjs"
+  }
+}

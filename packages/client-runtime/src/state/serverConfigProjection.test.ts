@@ -33,6 +33,22 @@ describe("reuseUnchanged", () => {
 });
 
 describe("applyServerConfigProjection settingsUpdated", () => {
+  it("updates AUN connection status without changing settings", () => {
+    const settings = DEFAULT_SERVER_SETTINGS;
+    const current = Option.some({
+      config: { settings } as ServerConfig,
+      latestEvent: {} as ServerConfigStreamEvent,
+      source: "live" as const,
+    });
+    const status = { state: "ready" as const, aid: "linux.aun", deviceId: "linux-device" };
+    const next = applyServerConfigProjection(current, {
+      version: 1,
+      type: "settingsUpdated",
+      payload: { settings, aunNetworkStatus: status },
+    });
+    expect(Option.getOrThrow(next).config.aunNetworkStatus).toEqual(status);
+    expect(Option.getOrThrow(next).config.settings).toBe(settings);
+  });
   it("keeps unchanged settings sections when one field changes", () => {
     const settings = {
       favorites: [{ provider: "claude", model: "opus" }],

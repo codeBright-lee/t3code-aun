@@ -42,6 +42,7 @@ describe("shouldBundleCliDependency", () => {
       "koffi",
       "@clerk/electron-passkeys",
       "node-addon-api",
+      "@agentunion/fastaun",
     ]) {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);
     }
@@ -191,11 +192,11 @@ var x = 1;
   it("reports the packages that were inlined, not just the violations", () => {
     const source =
       region("../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js") +
-      region("../../node_modules/.pnpm/yaml@2.4.0/node_modules/yaml/dist/index.js") +
+      region("../../node_modules/.pnpm/diff@8.0.0/node_modules/diff/lib/index.js") +
       region("../../src/server/main.ts");
     const result = findInlinedExternalPackages(source);
 
-    assert.deepStrictEqual(result.inlinedPackages, ["effect", "yaml"]);
+    assert.deepStrictEqual(result.inlinedPackages, ["diff", "effect"]);
     assert.deepStrictEqual(result.inlined, []);
   });
 

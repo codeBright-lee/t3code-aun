@@ -9,6 +9,7 @@ import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import * as AunSharing from "./network/AunSharing.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -428,7 +429,16 @@ export const withLateConfigDiscovery = <E, R>(
           case "providerStatuses":
             return [{ ...current, providers: event.payload.providers }, [event]];
           case "settingsUpdated":
-            return [{ ...current, settings: event.payload.settings }, [event]];
+            return [
+              {
+                ...current,
+                settings: event.payload.settings,
+                ...(event.payload.aunNetworkStatus
+                  ? { aunNetworkStatus: event.payload.aunNetworkStatus }
+                  : {}),
+              },
+              [event],
+            ];
           // Themes and usage-limit sources survive snapshots because snapshots never include them.
           default:
             return [current, [event]];
@@ -1618,6 +1628,7 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const aunSharing = Option.getOrUndefined(yield* Effect.serviceOption(AunSharing.AunSharing));
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2003,6 +2014,7 @@ export const layerWsRpc = (
             ),
           },
           settings,
+          ...(aunSharing ? { aunNetworkStatus: yield* aunSharing.current } : {}),
           ...(serverSettings.managedPolicy === undefined
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
@@ -3818,13 +3830,33 @@ export const layerWsRpc = (
                   payload: { settings },
                 })),
               );
+              const aunStatusUpdates = aunSharing
+                ? aunSharing.changes.pipe(
+                    Stream.mapEffect((aunNetworkStatus) =>
+                      serverSettings.getSettings.pipe(
+                        Effect.map((settings) => ({
+                          version: 1 as const,
+                          type: "settingsUpdated" as const,
+                          payload: {
+                            settings: ServerSettings.redactServerSettingsForClient(
+                              settings,
+                              settingsClient,
+                            ),
+                            aunNetworkStatus,
+                          },
+                        })),
+                      ),
+                    ),
+                    Stream.catchCause(() => Stream.empty),
+                  )
+                : Stream.empty;
 
               const liveUpdates = Stream.merge(
                 keybindingsUpdates,
                 Stream.merge(
                   providerStatuses,
                   Stream.merge(
-                    settingsUpdates,
+                    Stream.merge(settingsUpdates, aunStatusUpdates),
                     Stream.merge(
                       environmentThemeUpdates,
                       Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),

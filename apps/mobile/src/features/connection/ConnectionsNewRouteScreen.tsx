@@ -10,12 +10,14 @@ import {
   StackActions,
   useIsFocused,
   useNavigation,
+  useFocusEffect,
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
+import { parseAunEnrollmentQr } from "@t3tools/shared/aunEnrollment";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
@@ -39,6 +41,9 @@ import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { m } from "../../i18n/messages";
+import { AunNetworkEntry } from "./aun-sharing/AunNetworkEntry";
+import { connectAunEnvironment } from "./aun-sharing/pair-environment";
+import { aunRoutes } from "./aun-sharing/service";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -98,9 +103,23 @@ function PairingForm({
   const pairingConnectionError = submitError ?? autoConnect.error;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
-  const [scannerLocked, setScannerLocked] = useState(false);
+  const scannerLocked = useRef(false);
+  const scanGeneration = useRef(0);
+  const scanAbort = useRef<AbortController | undefined>(undefined);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        scanGeneration.current += 1;
+        scanAbort.current?.abort();
+        scannerLocked.current = false;
+        setIsSubmitting(false);
+      },
+      [],
+    ),
+  );
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -130,6 +149,7 @@ function PairingForm({
   const handleScanPress = async () => {
     const permission = await requestCameraPermission();
     if (permission.granted) {
+      scannerLocked.current = false;
       setScanComplete(false);
       return;
     }
@@ -144,33 +164,74 @@ function PairingForm({
     );
   };
 
-  const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
+  const handleQrScan = async ({ data }: { readonly data: string }) => {
+    if (scannerLocked.current || connecting) {
       return;
     }
 
-    setScannerLocked(true);
+    scannerLocked.current = true;
+    let enrollmentAttempt = false;
+    let completed = false;
+    const generation = ++scanGeneration.current;
+    const abort = new AbortController();
+    scanAbort.current = abort;
+    const isCurrent = () => generation === scanGeneration.current && !abort.signal.aborted;
 
     try {
+      const enrollment = parseAunEnrollmentQr(data, Date.now());
+      if (enrollment) {
+        if (Platform.OS !== "android") {
+          Dialog.alert(gt`Invalid QR code`, gt`AUN sharing is available on Android.`);
+          scannerLocked.current = false;
+          scanAbort.current = undefined;
+          return;
+        }
+        enrollmentAttempt = true;
+        setIsSubmitting(true);
+        setOwnAttempt(true);
+        setSubmitError(null);
+        await connectAunEnvironment({
+          ...enrollment,
+          pairingInput: enrollment.pairingCode,
+          routeFor,
+          missingCodeMessage: gt`Enter a T3 pairing URL or code from the Linux host.`,
+          signal: abort.signal,
+        });
+        if (!isCurrent()) return;
+        setScanComplete(true);
+        setIsSubmitting(false);
+        scanAbort.current = undefined;
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (!navigation.canGoBack()) navigation.dispatch(StackActions.replace("Home"));
+        else leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+        return;
+      }
       const pairingUrl = extractPairingUrlFromQrPayload(data);
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
       onChangeConnectionPairingUrl(pairingUrl);
       setScanComplete(true);
-      setScannerLocked(false);
+      completed = true;
     } catch (error) {
+      if (!isCurrent()) {
+        if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
+          await aunRoutes.resetUnpaired().catch((cause: unknown) => aunRoutes.reportError(cause));
+        return;
+      }
+      if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
+        await aunRoutes.resetUnpaired().catch((cause: unknown) => aunRoutes.reportError(cause));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
-        gt`Invalid QR code`,
+        enrollmentAttempt ? gt`Could not connect over AUN.` : gt`Invalid QR code`,
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
           : gt`Scanned QR code was not recognized.`,
       );
-      setTimeout(() => {
-        setScannerLocked(false);
-      }, 600);
     }
+    if (enrollmentAttempt) setIsSubmitting(false);
+    if (scanAbort.current === abort) scanAbort.current = undefined;
+    scannerLocked.current = completed;
   };
 
   const handleSubmit = async () => {
@@ -231,7 +292,9 @@ function PairingForm({
       >
         <View collapsable={false} className="gap-6.5">
           <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
+            cameraActive={
+              cameraPermission?.granted === true && screenFocused && !scanComplete && !connecting
+            }
             onScan={handleQrScan}
             onScanPress={() => {
               void handleScanPress();
@@ -283,6 +346,7 @@ function PairingForm({
           </View>
 
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
+          <AunNetworkEntry />
         </View>
       </ScrollView>
     </SettingsScreen>

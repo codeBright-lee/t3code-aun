@@ -253,6 +253,27 @@ function setProjectMcpServer(
   };
 }
 
+function addAunPeer(settings: ServerSettings, hostAid: string, peerAid: string) {
+  const network = settings.aunNetwork;
+  if (
+    !network.enabled ||
+    network.aid !== hostAid ||
+    !/^[a-z0-9_][a-z0-9_.@-]{0,253}$/u.test(peerAid) ||
+    (!network.allowedPeers.includes(peerAid) && network.allowedPeers.length >= 32)
+  )
+    return Effect.fail(
+      new ServerSettingsError({
+        settingsPath: "settings.json",
+        operation: "write-file",
+        cause: "AUN host changed or peer capacity reached",
+      }),
+    );
+  return Effect.succeed({
+    ...settings,
+    aunNetwork: { ...network, allowedPeers: [...new Set([...network.allowedPeers, peerAid])] },
+  });
+}
+
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -335,6 +356,11 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    readonly authorizeAunPeer: (
+      hostAid: string,
+      peerAid: string,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -404,6 +430,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    authorizeAunPeer: (hostAid, peerAid) =>
+      updateTestSettings((current) => addAunPeer(current, hostAid, peerAid)),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -1679,6 +1707,9 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
+    authorizeAunPeer: Effect.fn("ServerSettings.authorizeAunPeer")((hostAid, peerAid) =>
+      updateAndPersistSettings({}, (current) => addAunPeer(current, hostAid, peerAid)),
+    ),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

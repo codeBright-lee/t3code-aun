@@ -170,11 +170,18 @@ export function applyServerConfigProjection(
     case "settingsUpdated":
       return Option.map(current, (projection) => {
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
+        const aunNetworkStatus =
+          event.payload.aunNetworkStatus ?? projection.config.aunNetworkStatus;
         return {
           config:
-            settings === projection.config.settings
+            settings === projection.config.settings &&
+            aunNetworkStatus === projection.config.aunNetworkStatus
               ? projection.config
-              : { ...projection.config, settings },
+              : {
+                  ...projection.config,
+                  settings,
+                  ...(aunNetworkStatus ? { aunNetworkStatus } : {}),
+                },
           latestEvent: event,
           source: "live",
         };

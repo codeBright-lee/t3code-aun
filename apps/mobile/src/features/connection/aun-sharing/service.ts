@@ -1,0 +1,45 @@
+import { Platform } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import * as ExpoCrypto from "expo-crypto";
+import { toBase64url } from "@exodus/bytes/base64.js";
+import { getAunLoopbackModule } from "@t3tools/mobile-aun-loopback";
+
+import { createAunNetwork } from "./network";
+import { createAunRouteManager } from "./route-manager";
+import { mobileAunClient } from "./sdk-bridge";
+import { createPhoneIdentityStore } from "./identity";
+
+const AUN_ROUTE_KEY = "t3code.aun-network-route.v1";
+
+export const phoneIdentities = createPhoneIdentityStore({
+  read: (owner) => SecureStore.getItemAsync(`t3.aun-phone.${owner}`),
+  write: (owner, aid) =>
+    SecureStore.setItemAsync(`t3.aun-phone.${owner}`, aid, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    }),
+  createId: () =>
+    [...ExpoCrypto.getRandomBytes(16)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+});
+
+export const aunRoutes = createAunRouteManager({
+  read: () =>
+    Platform.OS === "android" ? SecureStore.getItemAsync(AUN_ROUTE_KEY) : Promise.resolve(null),
+  write: (value) =>
+    value === null
+      ? SecureStore.deleteItemAsync(AUN_ROUTE_KEY)
+      : SecureStore.setItemAsync(AUN_ROUTE_KEY, value),
+  network: (prepare) => {
+    if (Platform.OS !== "android") throw new Error("AUN sharing is available on Android");
+    return createAunNetwork({
+      native: getAunLoopbackModule(),
+      client: mobileAunClient,
+      prepare,
+      createId: () => toBase64url(ExpoCrypto.getRandomBytes(32)),
+    });
+  },
+});
+
+mobileAunClient.subscribe(() => {
+  const snapshot = mobileAunClient.getSnapshot();
+  aunRoutes.sdkStateChanged(snapshot.status, snapshot.error);
+});

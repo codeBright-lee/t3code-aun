@@ -22207,5 +22207,20 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "b700919b0b439148": "Online",
+  "c26a4e834626a0a4": "AUN network",
+  "1d722c697cd9b4a8": "Share this machine with Android through AUN.",
+  "4aa1e74151aada02": "Share over AUN",
+  "5dff973cdb339d6d": ["Revoke AUN access for ", ["aid"]],
+  "4d31098a8d649a96": "Código QR de conexión AUN",
+  "9637d8fa49e3896c": "Host AID",
+  "b87436088d342048": "Host device ID",
+  "1a81fe7297430316": "Conectar con código QR",
+  "f40f9df0d2963c20": "Authorized phone AIDs",
+  "0da9dac9547a44b5": "Authorize",
+  "e5e4e3625f3809a0": "No phone is authorized.",
+  "86b1eb8e3f4fc3a8": "No se pudo crear el código QR. Comprueba que la conexión compartida de AUN esté en línea.",
+  "199857f24d65e3e0": "Escanea en Añadir conexión de T3 Code para Android. El código es de un solo uso y caduca en cinco minutos.",
+  "fc151a5ac0540e50": "Escanea para intercambiar AID y conectarte mediante AUN. El teléfono y el host pueden usar redes diferentes."
 }

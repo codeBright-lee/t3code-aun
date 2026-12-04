@@ -17,6 +17,7 @@ import {
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -42,6 +43,29 @@ const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSet
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+describe("AUN sharing settings", () => {
+  it("keeps existing servers off and requires access authority to change sharing", () => {
+    expect(decodeServerSettings({}).aunNetwork).toEqual({
+      enabled: false,
+      aid: "",
+      allowedPeers: [],
+    });
+    const patch = { aunNetwork: { enabled: true, aid: "linux.aun", allowedPeers: ["phone.aun"] } };
+    expect(decodeClientServerSettingsPatch(patch)).toEqual(patch);
+    expect(requiredScopesForServerSettingsPatch(patch)).toEqual(["access:write"]);
+  });
+
+  it("rejects unbounded or malformed peer lists", () => {
+    for (const allowedPeers of [[""], ["https://server/path"], Array(33).fill("phone.aun")]) {
+      expect(() =>
+        decodeServerSettingsPatch({
+          aunNetwork: { enabled: true, aid: "linux.aun", allowedPeers },
+        }),
+      ).toThrow();
+    }
+  });
+});
 
 it("drops theme defaults from a client's settings patch", () => {
   expect(

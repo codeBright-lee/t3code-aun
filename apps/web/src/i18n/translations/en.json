@@ -21917,5 +21917,20 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "b700919b0b439148": "Online",
+  "c26a4e834626a0a4": "AUN network",
+  "1d722c697cd9b4a8": "Share this machine with Android through AUN.",
+  "4aa1e74151aada02": "Share over AUN",
+  "5dff973cdb339d6d": ["Revoke AUN access for ", ["aid"]],
+  "4d31098a8d649a96": "AUN connection QR code",
+  "9637d8fa49e3896c": "Host AID",
+  "b87436088d342048": "Host device ID",
+  "1a81fe7297430316": "Connect with QR code",
+  "f40f9df0d2963c20": "Authorized phone AIDs",
+  "0da9dac9547a44b5": "Authorize",
+  "e5e4e3625f3809a0": "No phone is authorized.",
+  "86b1eb8e3f4fc3a8": "Could not create the QR code. Check that AUN sharing is online.",
+  "199857f24d65e3e0": "Scan in Android T3 Code's Add connection screen. This code works once and expires in five minutes.",
+  "fc151a5ac0540e50": "Scan to exchange AIDs and connect through AUN. The phone and host can use different networks."
 }

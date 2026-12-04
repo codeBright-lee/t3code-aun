@@ -10,6 +10,7 @@ import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthStandardClientScopes,
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -47,6 +48,7 @@ import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
+import { AunSharingSettings } from "./aun-sharing/AunSharingSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
@@ -1388,6 +1390,19 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               </>
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
+            ) : null}
+            {accessEnvironmentId !== null && accessServerConfig?.settings.aunNetwork ? (
+              <AunSharingSettings
+                key={accessEnvironmentId}
+                environmentId={accessEnvironmentId}
+                settings={accessServerConfig.settings.aunNetwork}
+                status={accessServerConfig.aunNetworkStatus}
+                canWriteAccess={canWriteAccess}
+                canCreateEnrollment={
+                  canWriteAccess &&
+                  AuthStandardClientScopes.every((scope) => currentSessionScopes?.includes(scope))
+                }
+              />
             ) : null}
             {canReadRelay || canManageRelay ? (
               <CloudLinkRow

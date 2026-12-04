@@ -10,6 +10,8 @@ packages:
 # true = allowed to run build scripts; false mirrors the pnpm 10 behavior
 # where anything outside onlyBuiltDependencies was silently not built.
 allowBuilds:
+  # The SDK's postinstall only patches its optional IMAP external; T3 uses no mail APIs.
+  "@agentunion/fastaun": false
   browser-tabs-lock: false
   bufferutil: false
   core-js: false
@@ -412,3 +414,5 @@ minimumReleaseAgeExclude:
   - gt-react-native@12.0.0-samsara.15
   - gt-react@12.0.0-samsara.15
   - gt@3.0.0-samsara.16
+  - "@agentunion/fastaun-browser@0.5.47"
+  - "@agentunion/fastaun@0.5.47"
