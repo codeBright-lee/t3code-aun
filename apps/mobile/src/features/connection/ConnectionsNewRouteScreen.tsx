@@ -224,11 +224,15 @@ function PairingForm({
     } catch (error) {
       if (!isCurrent()) {
         if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
-          await aunRoutes.resetUnpaired().catch((cause: unknown) => aunRoutes.reportError(cause));
+          await aunRoutes
+            .resetUnpaired(abort.signal)
+            .catch((cause: unknown) => aunRoutes.reportError(cause));
         return;
       }
       if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
-        await aunRoutes.resetUnpaired().catch((cause: unknown) => aunRoutes.reportError(cause));
+        await aunRoutes
+          .resetUnpaired(abort.signal)
+          .catch((cause: unknown) => aunRoutes.reportError(cause));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
         enrollmentAttempt ? gt`Could not connect over AUN.` : gt`Invalid QR code`,

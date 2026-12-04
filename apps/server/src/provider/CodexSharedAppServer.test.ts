@@ -20,8 +20,9 @@ import * as PortScanner from "../preview/PortScanner.ts";
 
 const settings = Schema.decodeSync(CodexSettings)({});
 
-it.effect("shares the existing Codex writer and closes only its own connection", () =>
-  Effect.gen(function* () {
+it.effect("shares the existing Codex writer and closes only its own connection", () => {
+  let trackedAgents = 0;
+  return Effect.gen(function* () {
     const directory = yield* Effect.acquireRelease(
       Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-codex-"))),
       (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
@@ -67,6 +68,7 @@ it.effect("shares the existing Codex writer and closes only its own connection",
     };
     const open = factory.open(input);
     const client = yield* open;
+    assert.equal(trackedAgents, 1);
     const stream = Promise.withResolvers<unknown>();
     yield* client.handleUnknownServerNotification((method, params) =>
       Effect.sync(() => {
@@ -82,8 +84,10 @@ it.effect("shares the existing Codex writer and closes only its own connection",
     assert.deepStrictEqual(yield* Effect.promise(() => stream.promise), { text: "流式消息" });
     const anotherScope = yield* Scope.make();
     const another = yield* open.pipe(Scope.provide(anotherScope));
+    assert.equal(trackedAgents, 2);
     yield* another.raw.request("thread/resume", { threadId: "shared-thread" });
     yield* Scope.close(anotherScope, Exit.void);
+    assert.equal(trackedAgents, 1);
     assert.deepStrictEqual(
       yield* client.raw.request("thread/read", { threadId: "shared-thread" }),
       {
@@ -107,7 +111,16 @@ it.effect("shares the existing Codex writer and closes only its own connection",
   }).pipe(
     Effect.provide(
       CodexAdapterV2.layerAppServerClientFactory.pipe(
-        Layer.provide(Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined })),
+        Layer.provide(
+          Layer.mock(PortScanner.PortDiscovery)({
+            trackAgent: () => {
+              trackedAgents += 1;
+              return () => {
+                trackedAgents -= 1;
+              };
+            },
+          }),
+        ),
         Layer.provide(
           Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
             native: undefined,
@@ -124,5 +137,7 @@ it.effect("shares the existing Codex writer and closes only its own connection",
         ),
       ),
     ),
-  ),
-);
+    Effect.scoped,
+    Effect.tap(() => Effect.sync(() => assert.equal(trackedAgents, 0))),
+  );
+});

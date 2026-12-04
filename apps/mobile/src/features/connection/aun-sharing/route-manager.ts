@@ -51,6 +51,7 @@ export function createAunRouteManager(dependencies: {
   let loading: Promise<void> | undefined;
   let restoring: Promise<string | undefined> | undefined;
   let generation = 0;
+  let connectionSignal: AbortSignal | undefined;
   let writing = Promise.resolve();
   let network: ReturnType<typeof createAunNetwork> | undefined;
   let state: AunRouteSnapshot = { status: "disabled", loaded, saved };
@@ -147,6 +148,7 @@ export function createAunRouteManager(dependencies: {
     restore,
     connect: async (input: AunNetworkConfig & { readonly signal?: AbortSignal }) => {
       const currentGeneration = ++generation;
+      connectionSignal = input.signal;
       await load();
       if (
         saved?.environmentId !== undefined &&
@@ -163,11 +165,11 @@ export function createAunRouteManager(dependencies: {
         ...input,
         ...(saved === null ? {} : { port: saved.port }),
       });
+      if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
       if (input.signal?.aborted) {
         await getNetwork().suspend();
         throw new Error("AUN connection was cancelled");
       }
-      if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
       const port = Number(new URL(origin).port);
       await persist({
         phoneAid: input.phoneAid,
@@ -182,8 +184,9 @@ export function createAunRouteManager(dependencies: {
         generation === currentGeneration &&
         saved?.environmentId === undefined
       ) {
-        await getNetwork().suspend();
+        const stopped = getNetwork().suspend();
         await persist(null);
+        await stopped;
         throw new Error("AUN connection was cancelled");
       }
       if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
@@ -224,15 +227,18 @@ export function createAunRouteManager(dependencies: {
       if (!httpBaseUrls.some((url) => new URL(url).origin === origin))
         await removeEnvironment(environmentId);
     },
-    resetUnpaired: async () => {
+    resetUnpaired: async (signal?: AbortSignal) => {
       await load();
+      if (signal !== undefined && signal !== connectionSignal) return;
       if (saved?.environmentId !== undefined)
         throw new Error(
           "Remove the current AUN environment before changing its AID or host device",
         );
       ++generation;
-      await network?.suspend();
+      connectionSignal = undefined;
+      const stopped = network?.suspend();
       await persist(null);
+      await stopped;
     },
     sdkStateChanged: (status: string, error?: string) => {
       if (status === "error") network?.fail(error ?? "AUN connection lost");

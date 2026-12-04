@@ -2114,6 +2114,10 @@ export const layerAppServerClientFactory: Layer.Layer<
           input.settings.setupMode === "managed"
             ? undefined
             : input.environment?.T3CODE_CODEX_APP_SERVER_SOCKET?.trim();
+        // Its shells carry each thread's T3CODE_THREAD_ID, so port discovery reads listeners' threads.
+        yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
+          Effect.sync(release),
+        );
         if (sharedSocket) return yield* makeSharedCodexAppServerClient(sharedSocket, clientOptions);
         const binaryPath = input.settings.binaryPath || "codex";
         const args = yield* resolveCodexAppServerArgs({
@@ -2140,10 +2144,6 @@ export const layerAppServerClientFactory: Layer.Layer<
                 cause,
               }),
           ),
-        );
-        // Its shells carry each thread's T3CODE_THREAD_ID, so port discovery reads listeners' threads.
-        yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
-          Effect.sync(release),
         );
         const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
         return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(

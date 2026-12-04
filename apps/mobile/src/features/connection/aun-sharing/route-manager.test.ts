@@ -200,3 +200,47 @@ it("allows a fresh scan to replace an unfinished old AUN setup", async () => {
     hostAid: "new-linux.example.org",
   });
 });
+
+it("does not suspend a newer connection when an aborted earlier scan finishes", async () => {
+  const { environmentId: _environmentId, ...unpaired } = saved;
+  const f = fixture(JSON.stringify(unpaired));
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<string>();
+  f.network.start.mockImplementationOnce(() => {
+    started.resolve();
+    return finish.promise;
+  });
+  const abort = new AbortController();
+  const oldConnection = f.manager.connect({ ...unpaired, signal: abort.signal });
+  const rejected = expect(oldConnection).rejects.toThrow("cancelled");
+  await started.promise;
+  abort.abort();
+  await f.manager.connect({ ...unpaired, hostAid: "new-linux.example.org" });
+  finish.resolve("http://127.0.0.1:42815");
+  await rejected;
+  expect(f.network.suspend).not.toHaveBeenCalled();
+  expect(f.manager.getSnapshot()).toMatchObject({
+    status: "ready",
+    saved: { enabled: true, hostAid: "new-linux.example.org" },
+  });
+});
+
+it("only resets the unpaired route owned by the failed scan", async () => {
+  const { environmentId: _environmentId, ...unpaired } = saved;
+  const f = fixture(JSON.stringify(unpaired));
+  const oldScan = new AbortController();
+  const newScan = new AbortController();
+  await f.manager.connect({ ...unpaired, signal: oldScan.signal });
+  oldScan.abort();
+  await f.manager.connect({
+    ...unpaired,
+    hostAid: "new-linux.example.org",
+    signal: newScan.signal,
+  });
+  await f.manager.resetUnpaired(oldScan.signal);
+  expect(f.network.suspend).not.toHaveBeenCalled();
+  expect(JSON.parse(f.read()!)).toMatchObject({ enabled: true, hostAid: "new-linux.example.org" });
+  await f.manager.resetUnpaired(newScan.signal);
+  expect(f.network.suspend).toHaveBeenCalledOnce();
+  expect(f.read()).toBeNull();
+});
