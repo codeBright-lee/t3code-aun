@@ -23,6 +23,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
+import { makeSharedCodexAppServerClient } from "../../provider/CodexSharedAppServer.ts";
 import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
@@ -2101,6 +2102,19 @@ export const layerAppServerClientFactory: Layer.Layer<
           ...codexAppServerEnvironment(input.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
+        const protocolLogger = makeCodexAppServerProtocolLogger({
+          nativeEventLogger,
+          providerSessionId: input.providerSessionId,
+        });
+        const clientOptions: CodexClient.CodexAppServerClientOptions =
+          protocolLogger === undefined
+            ? {}
+            : { logIncoming: true, logOutgoing: true, logger: protocolLogger };
+        const sharedSocket =
+          input.settings.setupMode === "managed"
+            ? undefined
+            : input.environment?.T3CODE_CODEX_APP_SERVER_SOCKET?.trim();
+        if (sharedSocket) return yield* makeSharedCodexAppServerClient(sharedSocket, clientOptions);
         const binaryPath = input.settings.binaryPath || "codex";
         const args = yield* resolveCodexAppServerArgs({
           binaryPath,
@@ -2131,18 +2145,6 @@ export const layerAppServerClientFactory: Layer.Layer<
         yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
           Effect.sync(release),
         );
-        const protocolLogger = makeCodexAppServerProtocolLogger({
-          nativeEventLogger,
-          providerSessionId: input.providerSessionId,
-        });
-        const clientOptions: CodexClient.CodexAppServerClientOptions =
-          protocolLogger === undefined
-            ? {}
-            : {
-                logIncoming: true,
-                logOutgoing: true,
-                logger: protocolLogger,
-              };
         const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
         return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
           Effect.provide(context),
