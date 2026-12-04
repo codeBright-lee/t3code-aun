@@ -15,7 +15,7 @@ import {
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { parseAunEnrollmentQr } from "@t3tools/shared/aunEnrollment";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
@@ -106,6 +106,14 @@ function PairingForm({
   const scannerLocked = useRef(false);
   const scanGeneration = useRef(0);
   const scanAbort = useRef<AbortController | undefined>(undefined);
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
 
@@ -241,8 +249,10 @@ function PairingForm({
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
     const outcome = await onConnectPress(pairingUrl, routeFor);
+    if (!mountedRef.current) return;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
+    if (!navigation.isFocused()) return;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success

@@ -13,8 +13,16 @@ const { Children, harness } = vi.hoisted(() => ({
     connectAun: vi.fn(),
     resetUnpaired: vi.fn(),
     changePairingUrl: vi.fn(),
-    goBack: vi.fn(),
     platform: "android",
+    isFocused: true,
+    navigation: {
+      canGoBack: () => true,
+      goBack: vi.fn(),
+      dispatch: vi.fn(),
+      isFocused: () => harness.isFocused,
+    },
+    leaveSettingsPage: vi.fn(),
+    haptics: vi.fn(async () => {}),
   },
 }));
 
@@ -39,9 +47,9 @@ vi.mock("react-native-svg", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { replace: vi.fn() },
-  useIsFocused: () => true,
+  useIsFocused: () => harness.isFocused,
+  useNavigation: () => harness.navigation,
   useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
-  useNavigation: () => ({ canGoBack: () => true, goBack: harness.goBack, dispatch: vi.fn() }),
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
@@ -54,7 +62,7 @@ vi.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true }, vi.fn()],
 }));
 vi.mock("expo-haptics", () => ({
-  notificationAsync: vi.fn(async () => {}),
+  notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
@@ -84,9 +92,26 @@ vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
-vi.mock("../settings/components/SettingsScreen", () => ({ SettingsScreen: Children }));
+vi.mock("../settings/components/SettingsScreen", () => ({
+  SettingsScreen: ({
+    children,
+    actions,
+  }: {
+    children?: ReactNode;
+    actions?: ReadonlyArray<{ disabled?: boolean; onPress?: () => void }>;
+  }) => (
+    <>
+      <button
+        aria-label="submit"
+        disabled={actions?.[0]?.disabled}
+        onClick={actions?.[0]?.onPress}
+      />
+      {children}
+    </>
+  ),
+}));
 vi.mock("../settings/settings-navigation", () => ({
-  leaveSettingsPage: harness.goBack,
+  leaveSettingsPage: harness.leaveSettingsPage,
   openSettings: vi.fn(),
 }));
 vi.mock("../layout/workspace/workspace-selection-store", () => ({
@@ -178,7 +203,7 @@ it("connects from the QR scan using the transport supported by the native build"
       missingCodeMessage: expect.any(String),
       signal: expect.any(AbortSignal),
     });
-    expect(harness.goBack).toHaveBeenCalledOnce();
+    expect(harness.leaveSettingsPage).toHaveBeenCalledOnce();
     await act(async () => {
       await scan({ data: qr });
     });
@@ -269,7 +294,7 @@ it("does not import or navigate after the enrollment screen is unmounted", async
     await pending;
   });
   expect(harness.connectAun).toHaveBeenCalledOnce();
-  expect(harness.goBack).not.toHaveBeenCalled();
+  expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
 });
 
 it("does not show another feature's error as a pairing failure", () => {
@@ -322,5 +347,74 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     }
   } finally {
     act(() => root.unmount());
+  }
+});
+
+function mountForm() {
+  const el = document.createElement("div");
+  const root = createRoot(el);
+  act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+  const address = () => el.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+  const submit = () => el.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+  const setAddress = (v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(address(), v);
+      address().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  return { address, submit, setAddress, unmount: () => act(() => root.unmount()) };
+}
+
+it("keeps a reopened or unfocused form open when an earlier pairing succeeds", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  vi.clearAllMocks();
+  harness.isFocused = true;
+
+  type Outcome = { ok: boolean; error: string | null };
+  const firstPairing = Promise.withResolvers<Outcome>();
+  const blurredPairing = Promise.withResolvers<Outcome>();
+  const finish = (d: PromiseWithResolvers<Outcome>) =>
+    act(async () => {
+      d.resolve({ ok: true, error: null });
+      await d.promise;
+    });
+  harness.connectPress
+    .mockReturnValueOnce(firstPairing.promise)
+    .mockReturnValueOnce(blurredPairing.promise)
+    .mockResolvedValueOnce({ ok: true, error: null });
+
+  const first = mountForm();
+  let second: ReturnType<typeof mountForm> | undefined;
+  try {
+    first.setAddress("http://100.82.53.91:3773");
+    act(() => first.submit().click());
+    first.unmount();
+
+    second = mountForm();
+    second.setAddress("http://100.82.53.92:3773");
+    await finish(firstPairing);
+    expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
+    expect(harness.navigation.dispatch).not.toHaveBeenCalled();
+    expect(harness.haptics).not.toHaveBeenCalled();
+    expect(second.address().value).toBe("http://100.82.53.92:3773");
+
+    act(() => second!.submit().click());
+    harness.isFocused = false;
+    await finish(blurredPairing);
+    expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
+    expect(harness.haptics).not.toHaveBeenCalled();
+    expect(second.submit().disabled).toBe(false);
+
+    harness.isFocused = true;
+    await act(async () => second!.submit().click());
+    expect(harness.haptics).toHaveBeenCalledWith("success");
+    expect(harness.leaveSettingsPage).toHaveBeenCalledWith(
+      harness.navigation,
+      false,
+      "SettingsEnvironments",
+    );
+  } finally {
+    first.unmount();
+    second?.unmount();
   }
 });
