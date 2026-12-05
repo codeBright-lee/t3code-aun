@@ -1,4 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The AUN SDK adapter resolves its local certificate store outside Effect.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
 import { createOwnerEnrollment, type OwnerPairing } from "./enrollment.ts";
 import { createTunnel, MAX_CHUNK_BYTES, type Peer, type TunnelStream } from "./tunnel.ts";
 
@@ -14,6 +18,12 @@ type Connection = {
   readonly localPort: number;
   readonly closed: boolean;
 };
+export type AunTextMessage = {
+  readonly peerAid: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly reply: (text: string) => Promise<void>;
+};
 type HostOptions = {
   readonly aid: string;
   readonly aunPath: string;
@@ -21,6 +31,7 @@ type HostOptions = {
   readonly host: string;
   readonly port: number;
   readonly allowedPeers: ReadonlyArray<string>;
+  readonly onMessage?: (message: AunTextMessage) => void | Promise<void>;
   readonly signal?: AbortSignal;
   readonly onStatus?: (status: HostStatus) => void;
   readonly onAuthorizePeer?: (aid: string) => Promise<void>;
@@ -39,11 +50,13 @@ export async function startAunHost(options: HostOptions) {
   options.signal?.throwIfAborted();
   const { AIDStore, AUNClient } = await import("@agentunion/fastaun");
   options.signal?.throwIfAborted();
+  const rootCaPath = NodePath.join(options.aunPath, "CA/root/root.crt");
   const store = new AIDStore({
     aunPath: options.aunPath,
     encryptionSeed: options.encryptionSeed,
     verifySsl: true,
     slotId: "t3-network",
+    ...(NodeFS.existsSync(rootCaPath) ? { rootCaPath } : {}),
   });
   let client: InstanceType<typeof AUNClient> | undefined;
   let tunnel: ReturnType<typeof createTunnel> | undefined;
@@ -253,22 +266,82 @@ export async function startAunHost(options: HostOptions) {
           !connected ||
           closed ||
           !object(message) ||
-          message.encrypted !== true ||
-          !object(message.e2ee) ||
-          message.e2ee.version !== "v2" ||
           typeof message.from !== "string" ||
           typeof message.sender_device_id !== "string" ||
           !message.sender_device_id ||
           message.direction === "outbound_sync"
         )
           return;
+        const encrypted =
+          message.encrypted === true && object(message.e2ee) && message.e2ee.version === "v2";
+        if (!encrypted && message.encrypted !== false) return;
         const peer = { aid: message.from, deviceId: message.sender_device_id };
-        if (object(message.payload) && message.payload.type === "t3.aun.enroll.v1") {
+        if (encrypted && object(message.payload) && message.payload.type === "t3.aun.enroll.v1") {
           void enrollment.request(peer, message.payload).catch(() => undefined);
           return;
         }
         if (!allowed.has(message.from)) return;
-        void tunnel?.receive(peer, message.payload).catch(() => undefined);
+        const payload = message.payload;
+        if (message.to !== undefined && message.to !== options.aid) return;
+        if (object(payload) && payload.role === "reply") return;
+        if (
+          object(payload) &&
+          payload.type === "text" &&
+          typeof message.message_id === "string" &&
+          message.message_id.length > 0 &&
+          message.message_id.length <= 256 &&
+          typeof payload.text === "string" &&
+          payload.text.trim().length > 0 &&
+          payload.text.length <= 64_000
+        ) {
+          const text = payload.text;
+          const peerAid = message.from;
+          const messageId = message.message_id;
+          return Promise.resolve()
+            .then(() =>
+              options.onMessage?.({
+                peerAid,
+                messageId,
+                text,
+                reply: async (replyText) => {
+                  current();
+                  if (!connected || !allowed.has(peerAid))
+                    throw new Error("AUN reply peer is no longer connected or authorized");
+                  const result = await client!.call(
+                    "message.send",
+                    {
+                      to: peerAid,
+                      message_id: `t3-reply-${NodeCrypto.createHash("sha256").update(`${peerAid}\0${messageId}`).digest("hex")}`,
+                      encrypt: true,
+                      need_render: true,
+                      payload: {
+                        type: "text",
+                        text: replyText,
+                        role: "reply",
+                        ...(typeof payload.thread_id === "string"
+                          ? { thread_id: payload.thread_id }
+                          : {}),
+                        ...(typeof payload.request_id === "string"
+                          ? { request_id: payload.request_id }
+                          : {}),
+                      },
+                    },
+                    { p2pRoute: "gateway" },
+                  );
+                  if (
+                    !object(result) ||
+                    !["accepted", "delivered", "duplicate", "sent"].includes(String(result.status))
+                  )
+                    throw new Error("AUN reply delivery was not confirmed");
+                },
+              }),
+            )
+            .then(
+              () => undefined,
+              () => undefined,
+            );
+        }
+        if (encrypted) void tunnel?.receive(peer, message.payload).catch(() => undefined);
       }),
     );
     subscriptions.push(

@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -59,8 +61,8 @@ const layer = (document?: Parameters<typeof ManagedPolicy.layerTest>[0]) =>
     Layer.provideMerge(settingsLayer),
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provide(ManagedPolicy.layerTest(document)),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-aun-sharing-test-" })),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-aun-sharing-test-" })),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
 it.live(
@@ -170,6 +172,63 @@ it.live("does not expose a locally managed installation through AUN", () =>
       layer({ schemaVersion: 1, organization: "Test", limits: { clients: ["local-browser"] } }),
     ),
   ),
+);
+
+it.live("reuses the matching Bridge caller store and keeps other host identities independent", () =>
+  Effect.gen(function* () {
+    host.start.mockReset();
+    host.close.mockResolvedValue(undefined);
+    host.start.mockImplementation(async (options) => {
+      options.onStatus({ state: "ready", aid: options.aid, deviceId: "host-device" });
+      return {
+        close: host.close,
+        setAllowedPeers: host.setAllowedPeers,
+        setPairing: host.setPairing,
+      };
+    });
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig.ServerConfig;
+    yield* fs.writeFileString(
+      path.join(config.baseDir, "agent-bridge.json"),
+      JSON.stringify({
+        aid: "t3code246.agentid.cn",
+        aunPath: "existing-identity-store",
+        encryptionSeed: "existing-seed",
+      }),
+    );
+    const sharing = yield* AunSharing.AunSharing;
+    const settings = yield* Settings.ServerSettingsService;
+    yield* settings.updateSettings({
+      aunNetwork: { enabled: true, aid: "t3code246.agentid.cn", allowedPeers: [] },
+    });
+    yield* Effect.forkScoped(sharing.run({ host: "127.0.0.1", port: 54321 }));
+    yield* sharing.changes.pipe(
+      Stream.filter((status) => status.state === "ready"),
+      Stream.runHead,
+    );
+    expect(host.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        aid: "t3code246.agentid.cn",
+        aunPath: "existing-identity-store",
+        encryptionSeed: "existing-seed",
+      }),
+    );
+    yield* settings.updateSettings({
+      aunNetwork: { enabled: true, aid: "other.agentid.cn", allowedPeers: [] },
+    });
+    yield* sharing.changes.pipe(
+      Stream.filter((status) => status.state === "ready" && status.aid === "other.agentid.cn"),
+      Stream.runHead,
+    );
+    expect(host.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        aid: "other.agentid.cn",
+        aunPath: path.join(config.stateDir, "aun"),
+        encryptionSeed: expect.not.stringMatching(/^existing-seed$/u),
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer())),
 );
 
 it.live("persists a QR-approved peer through the running host without reconnecting it", () =>

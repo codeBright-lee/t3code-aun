@@ -4184,6 +4184,37 @@ it.effect("publishes edits made before the restored settings watch is registered
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect(
+  "persists the whole AUN configuration while sharing is off and when it is disabled again",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const network = {
+        enabled: false,
+        aid: "t3code246.agentid.cn",
+        allowedPeers: ["lihui7.agentid.cn"],
+      };
+      yield* settings.updateSettings({ aunNetwork: network });
+      expect(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath))).aunNetwork,
+      ).toEqual(network);
+      yield* settings.updateSettings({ aunNetwork: { ...network, enabled: true } });
+      yield* settings.updateSettings({ aunNetwork: network });
+      expect(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath))).aunNetwork,
+      ).toEqual(network);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerServerSettings().pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
 it.effect("atomically authorizes a scanned AUN peer only for the same enabled host", () =>
   Effect.gen(function* () {
     const settings = yield* ServerSettingsModule.ServerSettingsService;

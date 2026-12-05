@@ -1,9 +1,10 @@
 import { type AunNetworkSettings, type AunNetworkStatus } from "@t3tools/contracts";
-import { startAunHost } from "@t3tools/network-aun/server";
+import { startAunHost, type AunTextMessage } from "@t3tools/network-aun/server";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -19,6 +20,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as AunPeerSessions from "./AunPeerSessions.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
+import { AunAgentBridgeConfig, resolveAunAgentBridgeConfig } from "./AunAgent.ts";
 
 class AunSharingStartError extends Schema.TaggedError<AunSharingStartError>()(
   "AunSharingStartError",
@@ -41,6 +43,7 @@ export class AunSharing extends Context.Service<
     readonly run: (backend: {
       readonly host: string;
       readonly port: number;
+      readonly onMessage?: (message: AunTextMessage) => void | Promise<void>;
     }) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/network/AunSharing") {}
@@ -53,6 +56,7 @@ const make = Effect.gen(function* () {
   const peers = yield* AunPeerSessions.AunPeerSessions;
   const policy = yield* ManagedPolicy.ManagedPolicy;
   const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
   const status = yield* SubscriptionRef.make<AunNetworkStatus>({ state: "disabled", aid: "" });
   let activeAid: string | undefined;
   let activeHost: Awaited<ReturnType<typeof startAunHost>> | undefined;
@@ -123,14 +127,30 @@ const make = Effect.gen(function* () {
         pairing = undefined;
         const updates = yield* Queue.make<AunNetworkStatus>({ capacity: 8, strategy: "sliding" });
         yield* SubscriptionRef.set(status, { state: "connecting", aid: network.aid });
-        const seed = Base64.encode(yield* secrets.getOrCreateRandom("aun-storage-seed", 32));
+        const caller = yield* fs
+          .readFileString(path.join(config.baseDir, "agent-bridge.json"))
+          .pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(AunAgentBridgeConfig))),
+            Effect.catchIf(
+              (error) => "reason" in error && error.reason._tag === "NotFound",
+              () => Effect.undefined,
+            ),
+          );
+        const identity =
+          caller?.aid === network.aid
+            ? resolveAunAgentBridgeConfig(caller)
+            : {
+                aunPath: path.join(config.stateDir, "aun"),
+                encryptionSeed: Base64.encode(
+                  yield* secrets.getOrCreateRandom("aun-storage-seed", 32),
+                ),
+              };
         const host = yield* Effect.acquireRelease(
           Effect.tryPromise({
             try: (signal) =>
               startAunHost({
                 aid: network.aid,
-                aunPath: path.join(config.stateDir, "aun"),
-                encryptionSeed: seed,
+                ...identity,
                 ...backend,
                 allowedPeers: network.allowedPeers,
                 signal,

@@ -83,6 +83,99 @@ async function backend(listener: (socket: NodeNet.Socket) => void) {
 }
 
 describe("AUN fixed Linux backend", () => {
+  it.each([true, false])("forwards authorized text messages (encrypted: %s)", async (encrypted) => {
+    sdk.handlers.clear();
+    sdk.send.mockReset();
+    sdk.close.mockClear();
+    const onMessage = vi.fn();
+    const host = await startAunHost({ ...options, port: 54321, onMessage });
+    try {
+      const receive = sdk.handlers.get("message.received")!;
+      const valid = {
+        from: phone.aid,
+        to: linux.aid,
+        sender_device_id: phone.deviceId,
+        message_id: "message-1",
+        encrypted,
+        e2ee: encrypted ? { version: "v2" } : undefined,
+        payload: { type: "text", text: "run this task" },
+      };
+      await receive({ ...valid, from: "stranger.example.org" });
+      await receive({ ...valid, encrypted: true, e2ee: undefined });
+      await receive({ ...valid, encrypted: undefined });
+      await receive({ ...valid, to: "other.example.org" });
+      await receive({ ...valid, direction: "outbound_sync" });
+      await receive({ ...valid, payload: { ...valid.payload, role: "reply" } });
+      await receive({ ...valid, sender_device_id: "" });
+      await receive({ ...valid, payload: { type: "file", text: "run this task" } });
+      await receive({ ...valid, message_id: "" });
+      await sdk.handlers.get("message.received")?.({
+        ...valid,
+      });
+      expect(onMessage).toHaveBeenCalledExactlyOnceWith({
+        peerAid: phone.aid,
+        messageId: "message-1",
+        text: "run this task",
+        reply: expect.any(Function),
+      });
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("returns a visible encrypted reply to the original peer and topic, with a stable message ID", async () => {
+    sdk.handlers.clear();
+    sdk.send.mockReset();
+    sdk.send.mockResolvedValue({ status: "accepted" });
+    const onMessage = vi.fn();
+    const host = await startAunHost({ ...options, port: 54321, onMessage });
+    try {
+      await sdk.handlers.get("message.received")?.({
+        from: phone.aid,
+        to: linux.aid,
+        sender_device_id: phone.deviceId,
+        message_id: "request-1",
+        encrypted: false,
+        payload: { type: "text", text: "test", thread_id: "topic-1", request_id: "correlation-1" },
+      });
+      const message = onMessage.mock.calls[0]![0];
+      await message.reply("done");
+      expect(sdk.send).toHaveBeenLastCalledWith(
+        "message.send",
+        expect.objectContaining({
+          to: phone.aid,
+          message_id: expect.any(String),
+          encrypt: true,
+          need_render: true,
+          payload: {
+            type: "text",
+            text: "done",
+            role: "reply",
+            thread_id: "topic-1",
+            request_id: "correlation-1",
+          },
+        }),
+        { p2pRoute: "gateway" },
+      );
+      const sentId = sdk.send.mock.calls.at(-1)![1].message_id;
+      expect(String(sentId).length).toBeLessThanOrEqual(256);
+      sdk.send.mockResolvedValueOnce({ status: "duplicate" });
+      await message.reply("done");
+      expect(sdk.send.mock.calls.at(-1)![1].message_id).toBe(sentId);
+      sdk.send.mockResolvedValueOnce({ status: "rejected" });
+      await expect(message.reply("done")).rejects.toThrow("confirmed");
+      host.setAllowedPeers([]);
+      const sends = sdk.send.mock.calls.length;
+      await expect(message.reply("after revocation")).rejects.toThrow("authorized");
+      expect(sdk.send).toHaveBeenCalledTimes(sends);
+    } finally {
+      await host.close();
+    }
+    const sends = sdk.send.mock.calls.length;
+    await expect(onMessage.mock.calls[0]![0].reply("after close")).rejects.toThrow("stopped");
+    expect(sdk.send).toHaveBeenCalledTimes(sends);
+  });
+
   it("streams untouched HTTP bytes before EOF and preserves TCP half-close", async () => {
     sdk.handlers.clear();
     sdk.send.mockReset();
