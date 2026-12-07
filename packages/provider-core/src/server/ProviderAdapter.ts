@@ -664,10 +664,18 @@ export interface ProviderAdapterV2ThreadSnapshot {
   readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage["id"]>;
   readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly providerPayload?: unknown;
+  readonly nativeHistory?: ReadonlyArray<{
+    readonly turnId: string;
+    readonly itemId: string;
+    readonly role: "user" | "assistant";
+    readonly text: string;
+    readonly createdAt: number | null;
+  }>;
 }
 
 export interface ProviderAdapterV2ReadThreadSnapshotInput {
   readonly providerThread: OrchestrationV2ProviderThread;
+  readonly knownNativeTurnIds?: ReadonlyArray<string>;
 }
 
 export type ProviderAdapterV2RollbackTarget =
@@ -772,6 +780,10 @@ export type ProviderAdapterV2SubagentOutcome = {
 };
 
 export interface ProviderAdapterV2SessionRuntime {
+  /** Cancel ancillary work when this session's credentials or process are retired. */
+  readonly withSessionScope?: <A, E, R>(
+    work: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A | null, E, R>;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
   readonly providerSessionId: ProviderSessionId;

@@ -18,6 +18,8 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ThreadProjection,
+  type ProviderInstanceConfig,
 } from "@t3tools/contracts";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -28,6 +30,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as RcMap from "effect/RcMap";
+import * as Equal from "effect/Equal";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
@@ -36,6 +40,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -154,6 +159,238 @@ const make = Effect.gen(function* () {
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
+  const boundCodexThread = (
+    records: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads">,
+  ) =>
+    records.thread.deletedAt !== null || records.thread.archivedAt !== null
+      ? undefined
+      : records.providerThreads.find(
+          (candidate) =>
+            candidate.id === records.thread.activeProviderThreadId &&
+            candidate.driver === "codex" &&
+            candidate.providerInstanceId === records.thread.modelSelection.instanceId &&
+            candidate.appThreadId === records.thread.id &&
+            candidate.nativeThreadRef !== null,
+        );
+
+  const reconcileNativeHistory = Effect.fn("AgentSessionImporter.reconcileNativeHistory")(
+    function* (
+      threadId: ThreadId,
+      providerThread: OrchestrationV2ProviderThread,
+      session: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+      known: Set<string>,
+      instance: ProviderInstanceConfig | undefined,
+    ) {
+      if (
+        !Equal.equals(
+          instance,
+          (yield* settingsService.getSettings).providerInstances[providerThread.providerInstanceId],
+        )
+      )
+        return null;
+      const records = yield* orchestrator.getThreadRecords(threadId, [
+        "providerThreads",
+        "providerTurns",
+        "runs",
+      ]);
+      const bound = boundCodexThread(records);
+      if (
+        bound?.id !== providerThread.id ||
+        bound.nativeThreadRef?.nativeId !== providerThread.nativeThreadRef?.nativeId
+      )
+        return null;
+      if (
+        records.runs.some(
+          (run) =>
+            !["completed", "failed", "interrupted", "cancelled", "rolled_back"].includes(
+              run.status,
+            ),
+        )
+      )
+        return 0;
+      const owned = records.providerTurns
+        .filter((turn) => turn.providerThreadId === providerThread.id)
+        .flatMap((turn) => turn.nativeTurnRef?.nativeId ?? []);
+      const snapshot = yield* session
+        .readThreadSnapshot({ providerThread: bound, knownNativeTurnIds: [...owned, ...known] })
+        .pipe(Effect.timeout("30 seconds"));
+      if (!snapshot.nativeHistory?.length) return 0;
+      return yield* threadCommands.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const current = yield* orchestrator.getThreadRecords(threadId, [
+            "providerThreads",
+            "providerTurns",
+            "runs",
+            "messages",
+          ]);
+          const currentBound = boundCodexThread(current);
+          if (
+            !Equal.equals(
+              instance,
+              (yield* settingsService.getSettings).providerInstances[
+                providerThread.providerInstanceId
+              ],
+            )
+          )
+            return null;
+          if (
+            currentBound?.id !== providerThread.id ||
+            currentBound.nativeThreadRef?.nativeId !== providerThread.nativeThreadRef?.nativeId
+          )
+            return null;
+          if (
+            current.runs.some(
+              (run) =>
+                !["completed", "failed", "interrupted", "cancelled", "rolled_back"].includes(
+                  run.status,
+                ),
+            )
+          )
+            return 0;
+          const ownTurns = new Set(
+            current.providerTurns
+              .filter((turn) => turn.providerThreadId === providerThread.id)
+              .flatMap((turn) => turn.nativeTurnRef?.nativeId ?? []),
+          );
+          const existing = new Set(current.messages.map((message) => message.id as string));
+          const importedThrough = current.messages.reduce(
+            (at, message) =>
+              message.runId === null && !message.id.includes(":codex-sync:")
+                ? Math.max(at, DateTime.toEpochMillis(message.createdAt))
+                : at,
+            -Infinity,
+          );
+          const events: Array<OrchestrationV2DomainEvent> = [];
+          const occurredAt = yield* DateTime.now;
+          let count = 0;
+          for (const message of snapshot.nativeHistory ?? []) {
+            if (ownTurns.has(message.turnId)) continue;
+            if (
+              current.thread.historyOrigin === "v1_import" &&
+              (message.createdAt === null || message.createdAt <= importedThrough)
+            )
+              continue;
+            const key = `codex-sync:${providerThread.id}:${message.turnId}:${message.itemId}`;
+            if (existing.has(`${threadId}:${key}`)) continue;
+            events.push(
+              ...ImportedHistory.importedMessageEvents({
+                prefix: "codex-history-sync",
+                threadId,
+                index: count++,
+                key,
+                providerThreadId: providerThread.id,
+                nativeItemRef: {
+                  driver: providerThread.driver,
+                  nativeId: message.itemId,
+                  strength: "strong",
+                },
+                message: {
+                  role: message.role,
+                  text: message.text,
+                  createdAt: DateTime.formatIso(
+                    DateTime.makeUnsafe(
+                      message.createdAt ??
+                        DateTime.toEpochMillis(snapshot.providerThread.updatedAt),
+                    ),
+                  ),
+                },
+              }).map((event) => ({ ...event, occurredAt })),
+            );
+            existing.add(`${threadId}:${key}`);
+          }
+          if (events.length > 0) yield* eventSink.write({ events });
+          for (const message of snapshot.nativeHistory ?? []) known.add(message.turnId);
+          return count;
+        }),
+      );
+    },
+  );
+
+  const withNativeHistoryReader = Effect.fn("AgentSessionImporter.withNativeHistoryReader")(
+    function* <A, E, R>(
+      input: { readonly threadId: ThreadId; readonly workspaceRoot: string },
+      use: (
+        session: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+        providerThread: OrchestrationV2ProviderThread,
+        instance: ProviderInstanceConfig | undefined,
+      ) => Effect.Effect<A, E, R>,
+    ) {
+      const records = yield* orchestrator.getThreadRecords(input.threadId, ["providerThreads"]);
+      const providerThread = boundCodexThread(records);
+      const nativeThreadId = providerThread?.nativeThreadRef?.nativeId;
+      if (providerThread === undefined || nativeThreadId == null) return null;
+      const adapter = yield* registry.get(providerThread.providerInstanceId);
+      const instance = (yield* settingsService.getSettings).providerInstances[
+        providerThread.providerInstanceId
+      ];
+      const session = yield* adapter.openSession({
+        threadId: input.threadId,
+        providerSessionId: yield* idAllocator.allocate.providerSession({
+          providerInstanceId: providerThread.providerInstanceId,
+          threadId: input.threadId,
+        }),
+        modelSelection: records.thread.modelSelection,
+        runtimePolicy: {
+          runtimeMode: records.thread.runtimeMode,
+          interactionMode: records.thread.interactionMode,
+          cwd: records.thread.worktreePath ?? input.workspaceRoot,
+        },
+        initialNativeThreadId: nativeThreadId,
+      });
+      const work = use(session, providerThread, instance);
+      return yield* session.withSessionScope?.(work) ?? work;
+    },
+  );
+
+  const syncNativeHistory = Effect.fn("AgentSessionImporter.syncNativeHistory")(
+    (input: { readonly threadId: ThreadId; readonly workspaceRoot: string }) =>
+      withNativeHistoryReader(input, (session, providerThread, instance) =>
+        reconcileNativeHistory(input.threadId, providerThread, session, new Set(), instance),
+      ).pipe(
+        Effect.scoped,
+        Effect.map((count) => count ?? 0),
+      ),
+  );
+
+  const nativeHistoryReaders = yield* RcMap.make({
+    lookup: Effect.fn("AgentSessionImporter.watchNativeHistory.acquire")(function* (
+      threadId: ThreadId,
+    ) {
+      yield* Effect.gen(function* () {
+        const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+        const project = yield* projects.getById(thread.projectId);
+        if (Option.isNone(project)) return;
+        yield* withNativeHistoryReader(
+          { threadId, workspaceRoot: project.value.workspaceRoot },
+          (session, providerThread, instance) =>
+            Effect.gen(function* () {
+              const known = new Set<string>();
+              while (
+                (yield* reconcileNativeHistory(
+                  threadId,
+                  providerThread,
+                  session,
+                  known,
+                  instance,
+                )) !== null
+              )
+                yield* Effect.sleep("5 seconds");
+            }),
+        ).pipe(Effect.scoped);
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Codex history sync failed", { threadId, cause }),
+        ),
+        Effect.andThen(Effect.sleep("5 seconds")),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+    }),
+  });
+  const watchNativeHistory = Effect.fn("AgentSessionImporter.watchNativeHistory")(
+    (threadId: ThreadId) => RcMap.get(nativeHistoryReaders, threadId),
+  );
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
   ) {
@@ -586,7 +823,7 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importNativeHistory };
+  return { importRecentAgentThreads, importNativeHistory, syncNativeHistory, watchNativeHistory };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

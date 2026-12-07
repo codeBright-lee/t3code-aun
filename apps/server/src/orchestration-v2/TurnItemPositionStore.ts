@@ -1,6 +1,7 @@
 import { OrchestrationV2TurnItem, RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -148,6 +149,31 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
       normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
+        // External history has no T3 run, but belongs after the preceding run's items.
+        if (
+          item.runId === null &&
+          item.providerThreadId !== null &&
+          item.nativeItemRef !== null &&
+          item.startedAt !== null
+        ) {
+          const preceding = yield* sql<{ readonly ordinal: number }>`
+            SELECT ordinal FROM orchestration_v2_projection_runs
+            WHERE thread_id = ${item.threadId}
+              AND COALESCE(json_extract(payload_json, '$.startedAt'), requested_at) <= ${DateTime.formatIso(item.startedAt)}
+              AND status NOT IN ('preparing', 'queued')
+            ORDER BY COALESCE(json_extract(payload_json, '$.startedAt'), requested_at) DESC, ordinal DESC LIMIT 1
+          `.pipe(
+            Effect.mapError(
+              (cause) =>
+                new TurnItemPositionStoreError({
+                  threadId: item.threadId,
+                  turnItemId: item.id,
+                  cause,
+                }),
+            ),
+          );
+          runOrdinal = preceding[0]?.ordinal;
+        }
         return yield* allocate({
           threadId: item.threadId,
           turnItemId: item.id,

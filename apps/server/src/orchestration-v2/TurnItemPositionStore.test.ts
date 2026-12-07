@@ -1,14 +1,59 @@
 import { assert, it } from "@effect/vitest";
-import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  RunId,
+  ThreadId,
+  TurnItemId,
+  ProviderThreadId,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { importedMessageEvents } from "./importedHistory.ts";
 
 const layerTest = TurnItemPositionStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
+);
+
+it.effect("places an external continuation between its preceding and following T3 runs", () =>
+  Effect.gen(function* () {
+    const positions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("native-order");
+    for (const [ordinal, at] of [
+      [1, "2026-12-01T10:00:00.000Z"],
+      [2, "2026-12-01T12:00:00.000Z"],
+    ] as const) {
+      yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      VALUES (${`run:${ordinal}`}, ${threadId}, ${ordinal}, 'codex', 'completed', ${at}, '{}')`;
+      yield* positions.allocate({
+        threadId,
+        turnItemId: TurnItemId.make(`t3:${ordinal}`),
+        runId: RunId.make(`run:${ordinal}`),
+        runOrdinal: ordinal,
+      });
+    }
+    yield* sql`UPDATE orchestration_v2_projection_runs SET requested_at = '2026-12-01T10:30:00.000Z',
+      payload_json = '{"startedAt":"2026-12-01T12:00:00.000Z"}' WHERE run_id = 'run:2'`;
+    const events = importedMessageEvents({
+      prefix: "native-sync",
+      threadId,
+      index: 0,
+      providerThreadId: ProviderThreadId.make("native"),
+      nativeItemRef: {
+        driver: ProviderDriverKind.make("codex"),
+        nativeId: "app",
+        strength: "strong",
+      },
+      message: { role: "user", text: "App continuation", createdAt: "2026-12-01T11:00:00.000Z" },
+    });
+    const event = events.find((entry) => entry.type === "turn-item.updated")!;
+    assert.equal((yield* positions.normalize(event.payload)).ordinal, 1_000_002);
+    assert.equal((yield* positions.normalize(event.payload)).ordinal, 1_000_002);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("reuses an item's position without attempting another allocation insert", () =>

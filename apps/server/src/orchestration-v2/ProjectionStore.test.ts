@@ -7717,10 +7717,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             assert.include(detail, "run_key=?", detail);
           }
           if (detail.includes("orchestration_v2_projection_turn_items")) {
-            // Only held input is read from the sparse index; transcript history stays unread.
-            assert.include(
+            // Only held input and external history use sparse indexes; execution history stays unread.
+            assert.match(
               detail,
-              "SEARCH held USING INDEX orchestration_v2_projection_turn_items_queued_input_idx (run_id=?)",
+              /USING INDEX orchestration_v2_projection_turn_items_(queued_input|native_history)_idx/,
             );
           }
         }
@@ -10547,7 +10547,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       }
 
-      const applyAssistantItem = (suffix: string, runId: RunId | null, ordinal: number) =>
+      const applyAssistantItem = (
+        suffix: string,
+        runId: RunId | null,
+        ordinal: number,
+        external = false,
+      ) =>
         projectionStore.apply({
           id: EventId.make(`event:projection-imported-fork-shell:item:${suffix}`),
           type: "turn-item.updated",
@@ -10559,9 +10564,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             threadId: sourceThreadId,
             runId,
             nodeId: null,
-            providerThreadId: null,
+            providerThreadId: external ? ProviderThreadId.make("external-native") : null,
             providerTurnId: null,
-            nativeItemRef: null,
+            nativeItemRef: external ? { driver, nativeId: suffix, strength: "strong" } : null,
             parentItemId: null,
             ordinal,
             status: "completed",
@@ -10578,7 +10583,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       yield* applyAssistantItem("imported-one", null, 1);
       yield* applyAssistantItem("imported-two", null, 2);
-      yield* applyAssistantItem("native-run", sourceRunId, 3);
+      yield* applyAssistantItem("native-run", sourceRunId, 1_000_010);
+      yield* applyAssistantItem("app-before", null, 10, true);
+      yield* applyAssistantItem("app-after", null, 1_000_011, true);
 
       const shell = yield* projectionStore.getShellSnapshot();
       const targetShell = shell.threads.find((thread) => thread.id === targetThreadId);
@@ -10586,8 +10593,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       assert.isDefined(targetShell);
       assert.equal(targetShell.itemCount, 0);
-      assert.equal(targetShell.visibleItemCount, 4);
-      assert.equal(targetProjection.visibleTurnItems.length, 4);
+      assert.equal(targetShell.visibleItemCount, 5);
+      assert.equal(targetProjection.visibleTurnItems.length, 5);
+      const bounded = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
+        rowLimit: 20,
+      });
+      assert.deepEqual(
+        bounded.projection.visibleTurnItems.map((row) =>
+          row.item.type === "assistant_message" ? row.item.text : row.item.type,
+        ),
+        ["imported-one", "imported-two", "app-before", "native-run", "fork"],
+      );
+      assert.isFalse(
+        bounded.projection.visibleTurnItems.some(
+          (row) => row.item.type === "assistant_message" && row.item.text === "app-after",
+        ),
+      );
 
       const sideChatShell = shell.threads.find((thread) => thread.id === sideChatThreadId);
       assert.equal(sideChatShell?.visibleItemCount, 0);

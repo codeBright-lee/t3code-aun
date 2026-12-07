@@ -1339,6 +1339,49 @@ describe("CodexAdapterV2 session initialize", () => {
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
 
+  it.effect("cancels history reads with their session without cancelling the viewer", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const session = yield* openReplaySession(
+        makeCodexReplayTranscript({ scenario: "history-reader-scope", entries: [] }),
+      ).pipe(Scope.provide(scope));
+      const started = yield* Deferred.make<void>();
+      let committed = false;
+      const reader = yield* session.runtime.withSessionScope!(
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Effect.never),
+          Effect.andThen(
+            Effect.sync(() => {
+              committed = true;
+            }),
+          ),
+        ),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* Scope.close(scope, Exit.void);
+      assert.isNull(yield* Fiber.join(reader));
+      assert.isFalse(committed);
+      const next = yield* openReplaySession(
+        makeCodexReplayTranscript({ scenario: "history-reader-reopened", entries: [] }),
+      );
+      assert.equal(yield* next.runtime.withSessionScope!(Effect.succeed("resumed")), "resumed");
+      const cancelled = yield* next.runtime.withSessionScope!(Effect.never).pipe(Effect.forkChild);
+      yield* Fiber.interrupt(cancelled);
+      const exit = yield* Fiber.await(cancelled);
+      assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {
       const initializeAwaitingResponse = yield* Deferred.make<void>();

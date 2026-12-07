@@ -24,6 +24,7 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
 import { makeSharedCodexAppServerClient } from "../../provider/CodexSharedAppServer.ts";
+import { readCodexThreadHistory } from "../../provider/CodexThreadHistory.ts";
 import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
@@ -8779,6 +8780,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         });
 
         const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+          withSessionScope: Effect.fn("CodexAdapterV2.withSessionScope")(function* <A, E, R>(
+            work: Effect.Effect<A, E, R>,
+          ) {
+            const exit = yield* work.pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.await));
+            if (Exit.isSuccess(exit)) return exit.value;
+            return yield* Cause.hasInterruptsOnly(exit.cause)
+              ? Effect.succeed(null)
+              : Effect.failCause(exit.cause);
+          }),
           instanceId: adapterOptions.instanceId,
           driver: CODEX_PROVIDER,
           providerSessionId: input.providerSessionId,
@@ -9871,8 +9881,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.providerThread);
               const response = yield* ensureInitialized.pipe(
-                Effect.andThen(client.request("thread/read", { threadId, includeTurns: true })),
+                Effect.andThen(
+                  client.request("thread/read", {
+                    threadId,
+                    includeTurns: threadInput.knownNativeTurnIds === undefined,
+                  }),
+                ),
               );
+              const nativeHistory =
+                threadInput.knownNativeTurnIds === undefined
+                  ? undefined
+                  : yield* readCodexThreadHistory(client, threadId, threadInput.knownNativeTurnIds);
               return {
                 providerThread: {
                   ...threadInput.providerThread,
@@ -9887,6 +9906,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 messages: [],
                 runtimeRequests: [],
                 providerPayload: response.thread,
+                ...(nativeHistory === undefined ? {} : { nativeHistory }),
               };
             },
             (effect, threadInput) =>

@@ -288,9 +288,100 @@ const makeImporter = Effect.fn(function* (
   return {
     run: importer.importRecentAgentThreads({ projectId }),
     importNativeHistory: importer.importNativeHistory,
+    syncNativeHistory: importer.syncNativeHistory,
+    watchNativeHistory: importer.watchNativeHistory,
     published,
   };
 });
+
+it.effect.each([false, true])(
+  "adds external native messages once after initial import=%s and stops after unbinding",
+  (imported) =>
+    Effect.gen(function* () {
+      const source = candidate(CODEX_MODEL_SELECTION, "app-continuation");
+      const syncedAt = DateTime.makeUnsafe("2026-09-02T10:00:00.000Z");
+      yield* TestClock.setTime(DateTime.toEpochMillis(syncedAt));
+      const threadId = yield* seedOwner(source);
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      if (imported) {
+        const { thread } = yield* projections.getThreadRecords(threadId, []);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("imported"),
+              type: "thread.metadata-updated",
+              threadId,
+              occurredAt: now,
+              payload: { ...thread, historyOrigin: "v1_import" },
+            },
+          ],
+        });
+      }
+      const adapter = {
+        openSession: () =>
+          Effect.succeed({
+            readThreadSnapshot: ({
+              providerThread,
+            }: ProviderAdapter.ProviderAdapterV2ReadThreadSnapshotInput) =>
+              Effect.succeed({
+                providerThread,
+                messages: [],
+                runtimeRequests: [],
+                nativeHistory: [
+                  {
+                    turnId: "external",
+                    itemId: "question",
+                    role: "user",
+                    text: "Continue in App",
+                    createdAt: DateTime.toEpochMillis(now),
+                  },
+                  {
+                    turnId: "external",
+                    itemId: "answer",
+                    role: "assistant",
+                    text: "App answer",
+                    createdAt: DateTime.toEpochMillis(now),
+                  },
+                ],
+              }),
+          }),
+      } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+      const importer = yield* makeImporter([], Effect.void, () => Effect.succeed(adapter));
+      const sync = importer.syncNativeHistory({ threadId, workspaceRoot: "/workspace/project" });
+      expect(yield* sync).toBe(2);
+      expect(yield* sync).toBe(0);
+      const records = yield* projections.getThreadRecords(threadId, [
+        "messages",
+        "turnItems",
+        "runs",
+      ]);
+      expect(records.messages.map((message) => message.text)).toEqual([
+        "Continue in App",
+        "App answer",
+      ]);
+      expect(records.runs).toEqual([]);
+      expect(records.thread.updatedAt).toEqual(syncedAt);
+      expect(
+        records.messages.every((message) => DateTime.Equivalence(message.createdAt, now)),
+      ).toBe(true);
+      expect(
+        records.turnItems.every((item) => item.runId === null && item.nativeItemRef !== null),
+      ).toBe(true);
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("unbind"),
+            type: "thread.metadata-updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...records.thread, activeProviderThreadId: null },
+          },
+        ],
+      });
+      expect(yield* sync).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
 
 it.effect(
   "ignores owned sessions, including archived and deleted threads, but imports other instances and unowned sessions",

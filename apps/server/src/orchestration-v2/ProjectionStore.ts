@@ -1363,7 +1363,13 @@ type ShellItemCountRow = {
   readonly thread_id: string;
   readonly item_count: number;
   readonly runless_item_count: number;
+  readonly native_item_counts: string;
 };
+const decodeNativeItemCounts = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ ordinal: Schema.Number, count: Schema.Number })),
+  ),
+);
 
 const encodeTimelineSources = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -1698,14 +1704,18 @@ function makeForkMarkerTurnItem(input: {
 
 function isTurnItemAtOrBeforeRun(input: {
   readonly historyOrigin: OrchestrationV2ThreadProjection["thread"]["historyOrigin"];
-  readonly itemRunId: OrchestrationV2TurnItem["runId"];
+  readonly item: Pick<OrchestrationV2TurnItem, "runId" | "ordinal">;
+  readonly nativeHistory: boolean;
   readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
-  if (input.itemRunId === null) {
+  if (input.item.runId === null) {
+    if (input.nativeHistory) {
+      return Math.floor(input.item.ordinal / 1_000_000) < input.sourceRunOrdinal;
+    }
     return input.historyOrigin === "v1_import";
   }
-  const ordinal = input.runOrdinalById.get(input.itemRunId);
+  const ordinal = input.runOrdinalById.get(input.item.runId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
 }
 
@@ -1794,7 +1804,8 @@ function visibleTurnItemsThroughRun(input: {
         isVisible(item) &&
         isTurnItemAtOrBeforeRun({
           historyOrigin: input.sourceProjection.thread.historyOrigin,
-          itemRunId: item.runId,
+          item,
+          nativeHistory: item.providerThreadId !== null && item.nativeItemRef !== null,
           runOrdinalById,
           sourceRunOrdinal: sourceRun.ordinal,
         }),
@@ -2205,6 +2216,7 @@ type ShellThreadState = {
   readonly goal: OrchestrationV2ThreadShell["goal"];
   readonly itemCount: number;
   readonly runlessItemCount: number;
+  readonly nativeItemCounts: ReadonlyArray<{ readonly ordinal: number; readonly count: number }>;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
   readonly runsById: ReadonlyMap<RunId, ShellRun>;
   readonly inheritedRunIds: ReadonlySet<RunId> | null;
@@ -2243,6 +2255,10 @@ function itemCountThroughRun(input: {
   }
 
   let count = input.state.thread.historyOrigin === "v1_import" ? input.state.runlessItemCount : 0;
+  for (const entry of input.state.nativeItemCounts) {
+    if (input.state.thread.historyOrigin === "v1_import") count -= entry.count;
+    if (entry.ordinal < runOrdinal) count += entry.count;
+  }
   for (const [runId, itemCount] of input.state.itemCountByRunId) {
     const itemRun = input.state.runsById.get(runId);
     if (
@@ -2532,6 +2548,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly attemptStatus?: string | null;
       readonly persistentOutput?: boolean;
       readonly deferredWork?: OrchestrationV2TurnItem["deferredWork"];
+      readonly nativeHistory?: boolean;
     };
     type TimelineIndexRow = {
       readonly sourceThreadId: ThreadId;
@@ -3577,12 +3594,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       ${window.requiredRunId ?? null} IS NULL
                       OR (
                         item.run_id IS NULL
-                        AND EXISTS (
+                        AND ((item.provider_thread_id IS NOT NULL AND json_extract(item.payload_json, '$.nativeItemRef') IS NOT NULL
+                          AND item.ordinal < 1000000 * (SELECT required_run.ordinal FROM orchestration_v2_projection_runs required_run WHERE required_run.run_id = ${window.requiredRunId ?? null}))
+                          OR (item.provider_thread_id IS NULL AND EXISTS (
                           SELECT 1
                           FROM orchestration_v2_projection_threads AS source_thread
                           WHERE source_thread.thread_id = item.thread_id
                             AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
-                        )
+                        )))
                       )
                       OR (
                         run.ordinal <= (
@@ -7459,9 +7478,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           status: OrchestrationV2TurnItem["status"];
           ordinal: number;
           persistent_output: number;
+          native_history: number;
           attempt_id: string | null;
           attempt_status: string | null;
         }>`SELECT item.turn_item_id, item.run_id, item.node_id, item.parent_item_id, item.type, item.status, item.ordinal,
+          (item.run_id IS NULL AND item.provider_thread_id IS NOT NULL AND json_extract(item.payload_json, '$.nativeItemRef') IS NOT NULL) AS native_history,
           ${includeAttempts ? sql`item.inline_work_output` : sql`0`} AS persistent_output,
           ${includeAttempts ? sql`attempt.attempt_id` : sql`NULL`} AS attempt_id,
           ${includeAttempts ? sql`attempt.status` : sql`NULL`} AS attempt_status,
@@ -7495,6 +7516,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           attemptId: row.attempt_id,
           attemptStatus: row.attempt_status,
           persistentOutput: row.persistent_output === 1,
+          nativeHistory: row.native_history === 1,
           ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
           ...(row.created_by === null ? {} : { createdBy: row.created_by }),
           ...(row.message_id === null ? {} : { messageId: MessageId.make(row.message_id) }),
@@ -7540,7 +7562,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 isInheritedVisible(row.item) &&
                 isTurnItemAtOrBeforeRun({
                   historyOrigin: source.records.thread.historyOrigin,
-                  itemRunId: row.item.runId,
+                  item: row.item,
+                  nativeHistory: row.item.nativeHistory === true,
                   runOrdinalById: ordinals,
                   sourceRunOrdinal: sourceRun.ordinal,
                 }),
@@ -9237,7 +9260,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT runless.item_count
             FROM orchestration_v2_projection_turn_item_counts runless
             WHERE runless.thread_id = totals.thread_id AND runless.run_key = ''
-          ), 0) AS runless_item_count
+          ), 0) AS runless_item_count,
+          (SELECT json_group_array(json_object('ordinal', native.bucket, 'count', native.item_count))
+            FROM (SELECT ordinal / 1000000 AS bucket, COUNT(*) AS item_count
+              FROM orchestration_v2_projection_turn_items INDEXED BY orchestration_v2_projection_turn_items_native_history_idx
+              WHERE thread_id = totals.thread_id AND run_id IS NULL AND provider_thread_id IS NOT NULL
+                AND json_valid(payload_json)
+                AND json_extract(payload_json, '$.nativeItemRef') IS NOT NULL
+              GROUP BY ordinal / 1000000) native) AS native_item_counts
         FROM orchestration_v2_projection_thread_item_counts totals
         WHERE totals.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
       `;
@@ -9340,7 +9370,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (row) =>
             [
               ThreadId.make(row.thread_id),
-              { itemCount: row.item_count, runlessItemCount: row.runless_item_count },
+              {
+                itemCount: row.item_count,
+                runlessItemCount: row.runless_item_count,
+                nativeItemCounts: decodeNativeItemCounts(row.native_item_counts),
+              },
             ] as const,
         ),
       );
@@ -9691,7 +9725,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly itemCountsByThreadId: ReadonlyMap<ThreadId, Map<RunId, number>>;
         readonly shellItemCountsByThreadId: ReadonlyMap<
           ThreadId,
-          { readonly itemCount: number; readonly runlessItemCount: number }
+          {
+            readonly itemCount: number;
+            readonly runlessItemCount: number;
+            readonly nativeItemCounts: ShellThreadState["nativeItemCounts"];
+          }
         >;
         readonly providerThreadsByThreadId: ReadonlyMap<
           ThreadId,
@@ -9869,6 +9907,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
           itemCount: shellItemCountsByThreadId.get(thread.id)?.itemCount ?? 0,
           runlessItemCount: shellItemCountsByThreadId.get(thread.id)?.runlessItemCount ?? 0,
+          nativeItemCounts: shellItemCountsByThreadId.get(thread.id)?.nativeItemCounts ?? [],
           updatedAt: thread.updatedAt,
           runsById: runsByThreadId.get(ThreadId.make(row.thread_id)) ?? new Map(),
           inheritedRunIds:
