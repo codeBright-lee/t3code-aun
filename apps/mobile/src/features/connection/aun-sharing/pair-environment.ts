@@ -22,10 +22,18 @@ export async function connectAunEnvironment(input: {
   const parsed = parsePairingUrl(input.pairingInput);
   const code = parsed.code || (input.pairingInput.includes("://") ? "" : input.pairingInput.trim());
   if (!code) throw new Error(input.missingCodeMessage);
-  const phoneAid = input.ownershipId ? await phoneIdentities.get(input.hostAid) : input.phoneAid;
+  const fallbackAid = await aunRoutes.phoneAid();
+  const phoneIdentity = input.ownershipId
+    ? await phoneIdentities.get(input.hostAid, fallbackAid)
+    : undefined;
+  const phoneAid = phoneIdentity?.aid ?? input.phoneAid;
   if (!phoneAid) throw new Error("AUN phone identity is required");
   if (input.signal?.aborted) throw new Error("AUN enrollment cancelled");
-  const origin = await aunRoutes.connect({ ...input, phoneAid });
+  const origin = await aunRoutes.connect({
+    ...input,
+    phoneAid,
+    ...(phoneIdentity === undefined ? {} : { createPhoneIdentity: !phoneIdentity.existing }),
+  });
   if (input.signal?.aborted) throw new Error("AUN enrollment cancelled");
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -38,5 +46,5 @@ export async function connectAunEnvironment(input: {
   );
   if (!AsyncResult.isSuccess(result)) throw Cause.squash(result.cause);
   if (input.signal?.aborted) throw new Error("AUN enrollment cancelled");
-  await aunRoutes.bindEnvironment(result.value);
+  await aunRoutes.bindOrigin(origin, result.value);
 }

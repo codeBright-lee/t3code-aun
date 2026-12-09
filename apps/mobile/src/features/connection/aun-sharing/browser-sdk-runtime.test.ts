@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createBrowserAunRuntime } from "./browser-sdk-runtime";
 
+const ROUTE_ID = "route-1";
+
+function connectCommand(
+  runtime: ReturnType<typeof createBrowserAunRuntime>,
+  id: number,
+  routeId = ROUTE_ID,
+  input: Record<string, unknown> = {},
+) {
+  return runtime.command({
+    id,
+    routeId,
+    op: "connect",
+    aid: "phone.example.net",
+    ownerAid: "linux.example.net",
+    hostDeviceId: "linux-device",
+    ...input,
+  });
+}
+
 function setup() {
   const identity = {
     aid: "phone.example.net",
@@ -37,9 +56,47 @@ function setup() {
 }
 
 describe("AUN browser SDK adapter", () => {
+  it("shares one phone SDK client while routing messages to the matching host", async () => {
+    const { runtime, handlers, post, createClient, identity } = setup();
+    await runtime.command({
+      id: 1,
+      routeId: "route-239",
+      op: "connect",
+      aid: identity.aid,
+      ownerAid: "linux-239.example.net",
+      hostDeviceId: "host-239",
+    });
+    await runtime.command({
+      id: 2,
+      routeId: "route-246",
+      op: "connect",
+      aid: identity.aid,
+      ownerAid: "linux-246.example.net",
+      hostDeviceId: "host-246",
+    });
+
+    handlers.get("message.received")!({
+      from: "linux-246.example.net",
+      sender_device_id: "host-246",
+      encrypted: true,
+      e2ee: { version: "v2" },
+      payload: { type: "t3.network.v1", stream: "route-246" },
+    });
+
+    expect(createClient).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith({
+      type: "message",
+      routeId: "route-246",
+      fromAid: "linux-246.example.net",
+      fromDeviceId: "host-246",
+      payload: { type: "t3.network.v1", stream: "route-246" },
+    });
+    await runtime.close();
+  });
+
   it("connects the loaded private identity and sends the actual device binding", async () => {
     const { runtime, sdk, post, identity } = setup();
-    await runtime.command({ id: 1, op: "connect", aid: identity.aid });
+    await connectCommand(runtime, 1, ROUTE_ID, { aid: identity.aid });
     expect(sdk.connect).toHaveBeenCalledWith({
       connect_mode: "immediate",
       auto_reconnect: true,
@@ -48,13 +105,14 @@ describe("AUN browser SDK adapter", () => {
     expect(post).toHaveBeenLastCalledWith({
       type: "result",
       id: 1,
+      routeId: ROUTE_ID,
       value: { aid: identity.aid, deviceId: identity.deviceId },
     });
   });
 
   it("forwards only verified V2 sender context, independently of payload fields", async () => {
     const { runtime, handlers, post } = setup();
-    await runtime.command({ id: 1, op: "connect", aid: "phone.example.net" });
+    await connectCommand(runtime, 1);
     post.mockClear();
     const message = {
       from: "linux.example.net",
@@ -71,6 +129,7 @@ describe("AUN browser SDK adapter", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith({
       type: "message",
+      routeId: ROUTE_ID,
       fromAid: "linux.example.net",
       fromDeviceId: "linux-device",
       payload: message.payload,
@@ -79,10 +138,11 @@ describe("AUN browser SDK adapter", () => {
 
   it("requires encrypted volatile delivery to the selected peer device", async () => {
     const { runtime, sdk, post } = setup();
-    await runtime.command({ id: 1, op: "connect", aid: "phone.example.net" });
+    await connectCommand(runtime, 1);
     const payload = { type: "t3.network.v1", stream: "stream-one" };
     await runtime.command({
       id: 2,
+      routeId: ROUTE_ID,
       op: "send",
       toAid: "linux.example.net",
       toDeviceId: "linux-device",
@@ -100,22 +160,25 @@ describe("AUN browser SDK adapter", () => {
       },
       { p2pRoute: "gateway" },
     );
-    expect(post).toHaveBeenLastCalledWith({ type: "result", id: 2 });
+    expect(post).toHaveBeenLastCalledWith({ type: "result", id: 2, routeId: ROUTE_ID });
   });
 
   it("fails closed when the gateway does not confirm volatile delivery", async () => {
     const { runtime, sdk, post } = setup();
-    await runtime.command({ id: 1, op: "connect", aid: "phone.example.net" });
+    await connectCommand(runtime, 1);
     sdk.call.mockResolvedValueOnce({ storage: "persistent" });
     await runtime.command({
       id: 2,
+      routeId: ROUTE_ID,
       op: "send",
       toAid: "linux.example.net",
+      toDeviceId: "linux-device",
       payload: { type: "t3.network.v1" },
     });
     expect(post).toHaveBeenLastCalledWith({
       type: "result",
       id: 2,
+      routeId: ROUTE_ID,
       error: "AUN gateway did not confirm volatile delivery",
     });
   });
@@ -126,36 +189,37 @@ describe("AUN browser SDK adapter", () => {
       ok: false,
       error: { code: "PRIVATE_KEY_PARSE_ERROR", message: "private key could not be loaded" },
     } as never);
-    await runtime.command({ id: 1, op: "connect", aid: "phone.example.net", createIdentity: true });
+    await connectCommand(runtime, 1, ROUTE_ID, { createIdentity: true });
     expect(register).not.toHaveBeenCalled();
     expect(createClient).not.toHaveBeenCalled();
     expect(post).toHaveBeenLastCalledWith({
       type: "result",
       id: 1,
+      routeId: ROUTE_ID,
       error: "private key could not be loaded",
     });
   });
 
-  it("registers an explicitly requested missing identity, then reloads it", async () => {
-    const { runtime, load, register, sdk } = setup();
-    load.mockResolvedValueOnce({
-      ok: false,
-      error: { code: "CERT_NOT_FOUND", message: "missing" },
-    } as never);
-    await runtime.command({
-      id: 1,
-      op: "connect",
-      aid: "phone.example.net",
-      ownerAid: "linux.example.net",
-      createIdentity: true,
-    });
-    expect(register).toHaveBeenCalledWith("phone.example.net", {
-      type: "agent",
-      owner: "linux.example.net",
-    });
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(sdk.connect).toHaveBeenCalledTimes(1);
-  });
+  it.each([
+    { createIdentity: true },
+    { createIdentity: false, ownershipId: "3a3fc8fb-7b18-4aa9-a7ce-84c568c4321e" },
+  ])(
+    "registers a missing identity during initial setup or an interrupted QR enrollment: %j",
+    async (input) => {
+      const { runtime, load, register, sdk } = setup();
+      load.mockResolvedValueOnce({
+        ok: false,
+        error: { code: "CERT_NOT_FOUND", message: "missing" },
+      } as never);
+      await connectCommand(runtime, 1, ROUTE_ID, input);
+      expect(register).toHaveBeenCalledWith("phone.example.net", {
+        type: "agent",
+        owner: "linux.example.net",
+      });
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(sdk.connect).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("invalidates an in-flight identity load when closed", async () => {
     const { runtime, load, createClient, identity } = setup();
@@ -170,9 +234,9 @@ describe("AUN browser SDK adapter", () => {
         finish = resolve;
       });
     });
-    const connecting = runtime.command({ id: 1, op: "connect", aid: identity.aid });
+    const connecting = connectCommand(runtime, 1, ROUTE_ID, { aid: identity.aid });
     await loading;
-    await runtime.command({ id: 2, op: "close" });
+    await runtime.command({ id: 2, routeId: ROUTE_ID, op: "close" });
     finish({ ok: true, data: { aid: identity } });
     await connecting;
     expect(createClient).not.toHaveBeenCalled();
@@ -191,26 +255,40 @@ describe("AUN browser SDK adapter", () => {
         finish = resolve;
       });
     });
-    const first = runtime.command({ id: 1, op: "connect", aid: identity.aid });
+    const first = connectCommand(runtime, 1, ROUTE_ID, { aid: identity.aid });
     await loading;
-    await runtime.command({ id: 2, op: "close" });
-    await runtime.command({ id: 3, op: "connect", aid: identity.aid });
+    await runtime.command({ id: 2, routeId: ROUTE_ID, op: "close" });
+    await connectCommand(runtime, 3, ROUTE_ID, { aid: identity.aid });
     expect(post).toHaveBeenLastCalledWith({
       type: "result",
       id: 3,
+      routeId: ROUTE_ID,
       value: { aid: identity.aid, deviceId: identity.deviceId },
     });
     finish({ ok: true, data: { aid: identity } });
     await first;
+    await runtime.command({
+      id: 4,
+      routeId: ROUTE_ID,
+      op: "send",
+      toAid: "linux.example.net",
+      toDeviceId: "linux-device",
+      payload: { type: "t3.network.v1" },
+    });
+    expect(post).toHaveBeenLastCalledWith({ type: "result", id: 4, routeId: ROUTE_ID });
     await runtime.close();
   });
 
   it("reports gateway state changes and removes SDK subscriptions on close", async () => {
     const { runtime, handlers, post, sdk } = setup();
-    await runtime.command({ id: 1, op: "connect", aid: "phone.example.net" });
+    await connectCommand(runtime, 1);
     handlers.get("state_change")!({ state: "reconnecting" });
-    expect(post).toHaveBeenLastCalledWith({ type: "connection-state", connected: false });
-    await runtime.command({ id: 2, op: "close" });
+    expect(post).toHaveBeenLastCalledWith({
+      type: "connection-state",
+      routeId: ROUTE_ID,
+      connected: false,
+    });
+    await runtime.command({ id: 2, routeId: ROUTE_ID, op: "close" });
     expect(sdk.close).toHaveBeenCalledTimes(1);
     expect(handlers.size).toBe(0);
   });
@@ -218,7 +296,7 @@ describe("AUN browser SDK adapter", () => {
 
 it("waits for the selected host's encrypted owner acknowledgement and verifies consensus", async () => {
   const { runtime, handlers, sdk, post } = setup();
-  await runtime.command({ id: 1, op: "connect", aid: "phone.example.net" });
+  await connectCommand(runtime, 1);
   const ownershipId = "3a3fc8fb-7b18-4aa9-a7ce-84c568c4321e";
   let sent!: () => void;
   const sending = new Promise<void>((resolve) => {
@@ -230,6 +308,7 @@ it("waits for the selected host's encrypted owner acknowledgement and verifies c
   });
   const enrolling = runtime.command({
     id: 2,
+    routeId: ROUTE_ID,
     op: "enroll",
     ownerAid: "linux.example.net",
     hostDeviceId: "linux-device",
@@ -246,11 +325,11 @@ it("waits for the selected host's encrypted owner acknowledgement and verifies c
   };
   receive({ ...ack, from: "forged.example.net" });
   receive({ ...ack, sender_device_id: "wrong-device" });
-  expect(post).not.toHaveBeenCalledWith({ type: "result", id: 2 });
+  expect(post).not.toHaveBeenCalledWith({ type: "result", id: 2, routeId: ROUTE_ID });
   receive(ack);
   await enrolling;
   expect(sdk.bindOwneraid).toHaveBeenCalledWith("linux.example.net", { batchId: ownershipId });
   expect(sdk.checkOwnershipConsensus).toHaveBeenCalled();
-  expect(post).toHaveBeenLastCalledWith({ type: "result", id: 2 });
+  expect(post).toHaveBeenLastCalledWith({ type: "result", id: 2, routeId: ROUTE_ID });
   await runtime.close();
 });

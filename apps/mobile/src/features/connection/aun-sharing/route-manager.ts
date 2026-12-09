@@ -1,19 +1,19 @@
 import type { AunNetworkConfig, AunNetworkSnapshot, createAunNetwork } from "./network";
 
 export type SavedAunRoute = AunNetworkConfig & {
+  readonly routeId: string;
   readonly port: number;
   readonly enabled: boolean;
   readonly environmentId?: string;
 };
 
-export type AunRouteSnapshot = AunNetworkSnapshot & {
+export type AunRouteSnapshot = {
   readonly loaded: boolean;
-  readonly saved: SavedAunRoute | null;
+  readonly routes: ReadonlyArray<AunNetworkSnapshot & { readonly saved: SavedAunRoute }>;
+  readonly error?: string;
 };
 
-function decodeSavedRoute(raw: string | null): SavedAunRoute | null {
-  if (raw === null) return null;
-  const value: unknown = JSON.parse(raw);
+function decodeRoute(value: unknown, createId: () => string): SavedAunRoute {
   if (typeof value !== "object" || value === null) throw new Error("Invalid saved AUN route");
   const route = value as Record<string, unknown>;
   if (
@@ -28,10 +28,12 @@ function decodeSavedRoute(raw: string | null): SavedAunRoute | null {
     route.port < 1 ||
     route.port > 65535 ||
     typeof route.enabled !== "boolean" ||
-    (route.environmentId !== undefined && typeof route.environmentId !== "string")
+    (route.environmentId !== undefined && typeof route.environmentId !== "string") ||
+    (route.routeId !== undefined && typeof route.routeId !== "string")
   )
     throw new Error("Invalid saved AUN route");
   return {
+    routeId: typeof route.routeId === "string" ? route.routeId : createId(),
     phoneAid: route.phoneAid,
     hostAid: route.hostAid,
     hostDeviceId: route.hostDeviceId,
@@ -44,211 +46,272 @@ function decodeSavedRoute(raw: string | null): SavedAunRoute | null {
 export function createAunRouteManager(dependencies: {
   readonly read: () => Promise<string | null>;
   readonly write: (value: string | null) => Promise<void>;
-  readonly network: (prepare: () => Promise<unknown>) => ReturnType<typeof createAunNetwork>;
+  readonly network: (
+    routeId: string,
+    phoneAid: string,
+    prepare: () => Promise<unknown>,
+  ) => ReturnType<typeof createAunNetwork>;
+  readonly createId: () => string;
 }) {
-  let saved: SavedAunRoute | null = null;
+  const saved = new Map<string, SavedAunRoute>();
+  const networks = new Map<string, ReturnType<typeof createAunNetwork>>();
+  const signals = new Map<string, AbortSignal | undefined>();
+  const generations = new Map<string, number>();
+  const restoring = new Map<string, Promise<string | undefined>>();
+  const errors = new Map<string, string>();
+  const subscribers = new Set<() => void>();
   let loaded = false;
   let loading: Promise<void> | undefined;
-  let restoring: Promise<string | undefined> | undefined;
-  let generation = 0;
-  let connectionSignal: AbortSignal | undefined;
   let writing = Promise.resolve();
-  let network: ReturnType<typeof createAunNetwork> | undefined;
-  let state: AunRouteSnapshot = { status: "disabled", loaded, saved };
-  const subscribers = new Set<() => void>();
-  const publish = (error?: unknown) => {
+  let error: string | undefined;
+  let state: AunRouteSnapshot = { loaded, routes: [] };
+
+  const publish = (cause?: unknown, routeId?: string) => {
+    if (routeId === undefined) {
+      if (cause !== undefined) error = cause instanceof Error ? cause.message : String(cause);
+    } else if (cause === undefined) errors.delete(routeId);
+    else errors.set(routeId, cause instanceof Error ? cause.message : String(cause));
     state = {
-      ...(network?.getSnapshot() ?? { status: "disabled" as const }),
-      ...(error === undefined
-        ? {}
-        : {
-            status: "error" as const,
-            error: error instanceof Error ? error.message : String(error),
-          }),
       loaded,
-      saved,
+      routes: Array.from(saved.values(), (route) => ({
+        ...(networks.get(route.routeId)?.getSnapshot() ?? { status: "disabled" as const }),
+        ...(errors.has(route.routeId) ? { error: errors.get(route.routeId) } : {}),
+        saved: route,
+      })),
+      ...(error === undefined ? {} : { error }),
     };
     for (const subscriber of subscribers) subscriber();
   };
-  const getNetwork = () => {
+  const getNetwork = (routeId: string, phoneAid: string) => {
+    let network = networks.get(routeId);
     if (!network) {
-      network = dependencies.network(restore);
-      network.subscribe(() => publish());
+      network = dependencies.network(routeId, phoneAid, () => restoreRoute(routeId));
+      network.subscribe(() => publish(undefined, routeId));
+      networks.set(routeId, network);
     }
     return network;
+  };
+  const persist = () => {
+    publish();
+    const value =
+      saved.size === 0 ? null : JSON.stringify({ version: 2, routes: Array.from(saved.values()) });
+    const pending = writing.then(() => dependencies.write(value));
+    writing = pending.catch((cause: unknown) => publish(cause));
+    return pending;
   };
   const load = () => {
     loading ??= dependencies
       .read()
       .then((raw) => {
-        saved = decodeSavedRoute(raw);
+        if (raw !== null) {
+          const decoded: unknown = JSON.parse(raw);
+          const values =
+            typeof decoded === "object" &&
+            decoded !== null &&
+            "routes" in decoded &&
+            Array.isArray(decoded.routes)
+              ? decoded.routes
+              : [decoded];
+          for (const value of values) {
+            const route = decodeRoute(value, dependencies.createId);
+            if (saved.has(route.routeId)) throw new Error("Duplicate saved AUN route id");
+            saved.set(route.routeId, route);
+          }
+        }
         loaded = true;
         publish();
       })
-      .catch((error: unknown) => {
-        publish(error);
-        throw error;
+      .catch((cause: unknown) => {
+        publish(cause);
+        throw cause;
       });
     return loading;
   };
-  const persist = (route: SavedAunRoute | null) => {
-    saved = route;
-    publish();
-    const serialized = route === null ? null : JSON.stringify(route);
-    const pending = writing.then(() => dependencies.write(serialized));
-    writing = pending.catch((error: unknown) => {
-      publish(error);
-    });
+  const restoreRoute = async (routeId: string): Promise<string | undefined> => {
+    await load();
+    const route = saved.get(routeId);
+    if (!route?.enabled) return undefined;
+    const network = getNetwork(route.routeId, route.phoneAid);
+    if (network.getSnapshot().status === "ready") return network.getSnapshot().origin;
+    let pending = restoring.get(routeId);
+    if (!pending) {
+      pending = network.start(route).finally(() => restoring.delete(routeId));
+      restoring.set(routeId, pending);
+    }
     return pending;
   };
-  const restore = async (): Promise<string | undefined> => {
-    await load();
-    if (!saved?.enabled) return undefined;
-    const active = getNetwork();
-    if (active.getSnapshot().status === "ready") return active.getSnapshot().origin;
-    restoring ??= active.start(saved).finally(() => {
-      restoring = undefined;
-    });
-    return restoring;
-  };
-  const disconnect = async () => {
-    ++generation;
-    await load();
-    const stopped = network?.suspend();
-    if (saved !== null) await persist({ ...saved, enabled: false });
-    await stopped;
-  };
-  const bindEnvironment = async (environmentId: string) => {
-    await load();
-    if (saved === null) throw new Error("AUN is not connected");
-    if (saved.environmentId !== undefined && saved.environmentId !== environmentId)
-      throw new Error(
-        "AUN host now reports a different environment; remove the saved AUN environment first",
-      );
-    await persist({ ...saved, environmentId });
-  };
+  const findByEnvironment = (environmentId: string) =>
+    Array.from(saved.values()).find((route) => route.environmentId === environmentId);
   const removeEnvironment = async (environmentId: string) => {
     await load().catch(() => undefined);
-    if (saved?.environmentId !== environmentId) return;
-    ++generation;
-    const stopped = network?.suspend();
-    await persist(null);
-    await stopped;
+    const route = findByEnvironment(environmentId);
+    if (!route) return;
+    generations.set(route.routeId, (generations.get(route.routeId) ?? 0) + 1);
+    saved.delete(route.routeId);
+    signals.delete(route.routeId);
+    errors.delete(route.routeId);
+    await persist();
+    const network = networks.get(route.routeId);
+    networks.delete(route.routeId);
+    await network?.dispose();
   };
 
   return {
     getSnapshot: () => state,
     subscribe: (subscriber: () => void) => {
       subscribers.add(subscriber);
-      return () => {
-        subscribers.delete(subscriber);
-      };
+      return () => subscribers.delete(subscriber);
     },
     load,
-    restore,
-    connect: async (input: AunNetworkConfig & { readonly signal?: AbortSignal }) => {
-      const currentGeneration = ++generation;
-      connectionSignal = input.signal;
+    phoneAid: async () => {
       await load();
+      return saved.values().next().value?.phoneAid;
+    },
+    restore: async () => {
+      await load();
+      await Promise.all(
+        Array.from(saved.values(), (route) =>
+          route.enabled ? restoreRoute(route.routeId) : undefined,
+        ),
+      );
+    },
+    connect: async (
+      input: AunNetworkConfig & {
+        readonly signal?: AbortSignal;
+        readonly routeFor?: string;
+        readonly createPhoneIdentity?: boolean;
+      },
+    ) => {
+      await load();
+      const existing = input.routeFor
+        ? findByEnvironment(input.routeFor)
+        : Array.from(saved.values()).find(
+            (route) =>
+              route.phoneAid === input.phoneAid &&
+              route.hostAid === input.hostAid &&
+              route.hostDeviceId === input.hostDeviceId,
+          );
       if (
-        saved?.environmentId !== undefined &&
-        (saved.hostAid !== input.hostAid ||
-          saved.hostDeviceId !== input.hostDeviceId ||
-          saved.phoneAid !== input.phoneAid)
+        existing &&
+        (existing.phoneAid !== input.phoneAid ||
+          existing.hostAid !== input.hostAid ||
+          existing.hostDeviceId !== input.hostDeviceId)
       )
         throw new Error(
           "Remove the current AUN environment before changing its AID or host device",
         );
-      if (restoring) await restoring;
-      if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
-      const origin = await getNetwork().start({
-        ...input,
-        ...(saved === null ? {} : { port: saved.port }),
-      });
-      if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
-      if (input.signal?.aborted) {
-        await getNetwork().suspend();
-        throw new Error("AUN connection was cancelled");
-      }
-      const port = Number(new URL(origin).port);
-      await persist({
+      const routeId = existing?.routeId ?? dependencies.createId();
+      if (!existing && saved.has(routeId)) throw new Error("Duplicate saved AUN route id");
+      const network = getNetwork(routeId, input.phoneAid);
+      const generation = (generations.get(routeId) ?? 0) + 1;
+      generations.set(routeId, generation);
+      signals.set(routeId, input.signal);
+      const origin = await network.start({
         phoneAid: input.phoneAid,
         hostAid: input.hostAid,
         hostDeviceId: input.hostDeviceId,
-        port,
-        enabled: true,
-        ...(saved?.environmentId === undefined ? {} : { environmentId: saved.environmentId }),
+        ...(input.ownershipId === undefined ? {} : { ownershipId: input.ownershipId }),
+        ...(input.createPhoneIdentity === undefined
+          ? {}
+          : { createPhoneIdentity: input.createPhoneIdentity }),
+        ...(existing === undefined ? {} : { port: existing.port }),
       });
-      if (
-        input.signal?.aborted &&
-        generation === currentGeneration &&
-        saved?.environmentId === undefined
-      ) {
-        const stopped = getNetwork().suspend();
-        await persist(null);
-        await stopped;
+      if (generations.get(routeId) !== generation || input.signal?.aborted)
         throw new Error("AUN connection was cancelled");
-      }
-      if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
+      const route: SavedAunRoute = {
+        routeId,
+        phoneAid: input.phoneAid,
+        hostAid: input.hostAid,
+        hostDeviceId: input.hostDeviceId,
+        port: Number(new URL(origin).port),
+        enabled: true,
+        ...(existing?.environmentId === undefined ? {} : { environmentId: existing.environmentId }),
+      };
+      saved.set(routeId, route);
+      await persist();
       return origin;
     },
-    bindEnvironment,
     bindOrigin: async (httpBaseUrl: string, environmentId: string) => {
-      if (new URL(httpBaseUrl).hostname !== "127.0.0.1") return;
+      const url = new URL(httpBaseUrl);
+      if (url.hostname !== "127.0.0.1") return;
       await load();
-      if (saved !== null && new URL(httpBaseUrl).origin === `http://127.0.0.1:${saved.port}`)
-        await bindEnvironment(environmentId);
+      const route = Array.from(saved.values()).find((value) => value.port === Number(url.port));
+      if (!route) return;
+      if (route.environmentId !== undefined && route.environmentId !== environmentId)
+        throw new Error(
+          "AUN host now reports a different environment; remove the saved AUN environment first",
+        );
+      saved.set(route.routeId, { ...route, environmentId });
+      await persist();
     },
-    disconnect,
     canUseOrigin: async (httpBaseUrl: string) => {
       const url = new URL(httpBaseUrl);
       if (url.hostname !== "127.0.0.1") return true;
       try {
         await load();
-        if (saved === null || url.origin !== `http://127.0.0.1:${saved.port}`) return true;
-        return (await getNetwork().reserve(saved.port)) === url.origin;
-      } catch (error) {
-        publish(error);
+        const route = Array.from(saved.values()).find((value) => value.port === Number(url.port));
+        if (!route || url.origin !== `http://127.0.0.1:${route.port}`) return true;
+        return (await getNetwork(route.routeId, route.phoneAid).reserve(route.port)) === url.origin;
+      } catch (cause) {
+        publish(cause);
         return false;
       }
     },
+    disconnect: async (environmentId: string) => {
+      await load();
+      const route = findByEnvironment(environmentId);
+      if (!route) return;
+      generations.set(route.routeId, (generations.get(route.routeId) ?? 0) + 1);
+      await networks.get(route.routeId)?.suspend();
+      saved.set(route.routeId, { ...route, enabled: false });
+      await persist();
+    },
     setEnvironmentEnabled: async (environmentId: string, enabled: boolean) => {
-      await load().catch(() => undefined);
-      if (saved?.environmentId !== environmentId) return;
-      if (!enabled) return disconnect();
-      await persist({ ...saved, enabled: true });
-      await restore();
+      await load();
+      const route = findByEnvironment(environmentId);
+      if (!route) return;
+      saved.set(route.routeId, { ...route, enabled });
+      await persist();
+      if (enabled) await restoreRoute(route.routeId);
+      else {
+        generations.set(route.routeId, (generations.get(route.routeId) ?? 0) + 1);
+        await networks.get(route.routeId)?.suspend();
+      }
     },
     removeEnvironment,
     reconcileRoutes: async (environmentId: string, httpBaseUrls: ReadonlyArray<string>) => {
       await load().catch(() => undefined);
-      if (saved?.environmentId !== environmentId) return;
-      const origin = `http://127.0.0.1:${saved.port}`;
+      const route = findByEnvironment(environmentId);
+      if (!route) return;
+      const origin = `http://127.0.0.1:${route.port}`;
       if (!httpBaseUrls.some((url) => new URL(url).origin === origin))
         await removeEnvironment(environmentId);
     },
-    resetUnpaired: async (signal?: AbortSignal) => {
+    resetUnpaired: async (signal?: AbortSignal, onlyRouteId?: string) => {
       await load();
-      if (signal !== undefined && signal !== connectionSignal) return;
-      if (saved?.environmentId !== undefined)
-        throw new Error(
-          "Remove the current AUN environment before changing its AID or host device",
-        );
-      ++generation;
-      connectionSignal = undefined;
-      const stopped = network?.suspend();
-      await persist(null);
-      await stopped;
+      for (const routeId of new Set([...signals.keys(), ...saved.keys()])) {
+        if (onlyRouteId !== undefined && routeId !== onlyRouteId) continue;
+        if (saved.get(routeId)?.environmentId !== undefined) continue;
+        if (signal !== undefined && signals.get(routeId) !== signal) continue;
+        generations.set(routeId, (generations.get(routeId) ?? 0) + 1);
+        saved.delete(routeId);
+        signals.delete(routeId);
+        const network = networks.get(routeId);
+        networks.delete(routeId);
+        await network?.dispose();
+      }
+      await persist();
     },
-    sdkStateChanged: (status: string, error?: string) => {
-      if (status === "error") network?.fail(error ?? "AUN connection lost");
+    sdkStateChanged: (routeId: string, status: string, cause?: string) => {
+      const network = networks.get(routeId);
+      if (status === "error") network?.fail(cause ?? "AUN connection lost");
       else if (
         status === "connected" &&
-        saved?.enabled &&
+        saved.get(routeId)?.enabled &&
         network?.getSnapshot().status === "error"
       )
-        void restore().catch((cause: unknown) => publish(cause));
+        void restoreRoute(routeId).catch((error) => publish(error, routeId));
     },
-    reportError: (error: unknown) => publish(error),
+    reportError: (cause: unknown, routeId?: string) => publish(cause, routeId),
   };
 }

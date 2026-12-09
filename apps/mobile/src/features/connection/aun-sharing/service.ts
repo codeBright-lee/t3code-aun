@@ -28,18 +28,21 @@ export const aunRoutes = createAunRouteManager({
     value === null
       ? SecureStore.deleteItemAsync(AUN_ROUTE_KEY)
       : SecureStore.setItemAsync(AUN_ROUTE_KEY, value),
-  network: (prepare) => {
+  network: (routeId, phoneAid, prepare) => {
     if (Platform.OS !== "android") throw new Error("AUN sharing is available on Android");
     return createAunNetwork({
       native: getAunLoopbackModule(),
       client: mobileAunClient,
+      routeId,
       prepare,
       createId: () => toBase64url(ExpoCrypto.getRandomBytes(32)),
     });
   },
+  createId: () => toBase64url(ExpoCrypto.getRandomBytes(24)),
 });
 
-mobileAunClient.subscribe(() => {
-  const snapshot = mobileAunClient.getSnapshot();
-  aunRoutes.sdkStateChanged(snapshot.status, snapshot.error);
+mobileAunClient.subscribe((routeId) => {
+  if (!routeId) return;
+  const snapshot = mobileAunClient.getSnapshot(routeId);
+  aunRoutes.sdkStateChanged(routeId, snapshot.status, snapshot.error);
 });

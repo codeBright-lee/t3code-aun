@@ -7,6 +7,7 @@ import {
 
 export type AunSocketEvent = {
   readonly type: "open" | "data" | "end" | "close";
+  readonly routeId: string;
   readonly streamId: string;
   readonly data?: string;
   readonly error?: string;
@@ -14,18 +15,31 @@ export type AunSocketEvent = {
 
 export interface NetworkClient {
   connect(input: {
+    routeId: string;
     aid: string;
     createIdentity?: boolean;
     ownerAid?: string;
+    ownershipId?: string;
+    hostDeviceId?: string;
   }): Promise<{ aid: string; deviceId: string }>;
-  enroll?(input: { ownerAid: string; hostDeviceId: string; ownershipId: string }): Promise<void>;
-  close(): Promise<void>;
+  enroll?(
+    routeId: string,
+    input: {
+      ownerAid: string;
+      hostDeviceId: string;
+      ownershipId: string;
+      peerAuthorization?: boolean;
+    },
+  ): Promise<void>;
+  close(routeId: string): Promise<void>;
   send(input: {
+    routeId: string;
     toAid: string;
     toDeviceId: string;
     payload: Record<string, unknown>;
   }): Promise<void>;
   onMessage(
+    routeId: string,
     handler: (message: {
       fromAid: string;
       fromDeviceId: string;
@@ -35,12 +49,12 @@ export interface NetworkClient {
 }
 
 interface NativeLoopback {
-  start(preferredPort?: number): Promise<{ port: number }>;
-  stop(): Promise<void>;
-  write(streamId: string, base64: string): Promise<void>;
-  ackRead(streamId: string): void;
-  endOutput(streamId: string): Promise<void>;
-  close(streamId: string): Promise<void>;
+  start(routeId: string, preferredPort?: number): Promise<{ port: number }>;
+  stop(routeId: string): Promise<void>;
+  write(routeId: string, streamId: string, base64: string): Promise<void>;
+  ackRead(routeId: string, streamId: string): void;
+  endOutput(routeId: string, streamId: string): Promise<void>;
+  close(routeId: string, streamId: string): Promise<void>;
   addListener(event: "onSocket", listener: (event: AunSocketEvent) => void): { remove(): void };
 }
 
@@ -49,6 +63,7 @@ export type AunNetworkConfig = {
   readonly hostAid: string;
   readonly hostDeviceId: string;
   readonly ownershipId?: string;
+  readonly createPhoneIdentity?: boolean;
   readonly port?: number;
 };
 
@@ -63,11 +78,13 @@ export type AunNetworkSnapshot = {
 export function createAunNetwork({
   native,
   client,
+  routeId,
   createId,
   prepare,
 }: {
   native: NativeLoopback;
   client: NetworkClient;
+  routeId: string;
   createId?: () => string;
   prepare?: () => Promise<unknown>;
 }) {
@@ -86,7 +103,7 @@ export function createAunNetwork({
     for (const subscriber of subscribers) subscriber();
   };
   const closeSocket = (id: string) => {
-    void native.close(id).catch(() => undefined);
+    void native.close(routeId, id).catch(() => undefined);
   };
   const clearStreams = () => {
     tunnel?.close();
@@ -112,15 +129,16 @@ export function createAunNetwork({
       const stream = tunnel.open(hostPeer);
       const currentGeneration = generation;
       streams.set(id, stream);
-      stream.onData((data) => native.write(id, encodeBase64(data)));
-      stream.onEnd(() => native.endOutput(id));
+      stream.onData((data) => native.write(routeId, id, encodeBase64(data)));
+      stream.onEnd(() => native.endOutput(routeId, id));
       stream.onClose(() => {
         streams.delete(id);
         closeSocket(id);
       });
       void stream.ready
         .then(() => {
-          if (generation === currentGeneration && streams.get(id) === stream) native.ackRead(id);
+          if (generation === currentGeneration && streams.get(id) === stream)
+            native.ackRead(routeId, id);
         })
         .catch(() => {
           stream.close();
@@ -134,6 +152,7 @@ export function createAunNetwork({
   };
 
   const subscription = native.addListener("onSocket", (event) => {
+    if (event.routeId !== routeId) return;
     if (event.type === "open") {
       opening.add(event.streamId);
       void openSocket(event.streamId);
@@ -155,7 +174,7 @@ export function createAunNetwork({
           .write(decodeBase64(event.data))
           .then(() => {
             if (currentGeneration === generation && streams.get(event.streamId) === stream)
-              native.ackRead(event.streamId);
+              native.ackRead(routeId, event.streamId);
           })
           .catch(() => stream.close());
       } catch {
@@ -167,7 +186,7 @@ export function createAunNetwork({
   const deactivate = async () => {
     clearStreams();
     setSnapshot({ status: "disabled" });
-    await client.close();
+    await client.close(routeId);
   };
   const suspend = () => {
     ++generation;
@@ -181,9 +200,9 @@ export function createAunNetwork({
       return `http://127.0.0.1:${reservedPort}`;
     }
     reserving ??= (async () => {
-      const { port } = await native.start(preferredPort ?? 0);
+      const { port } = await native.start(routeId, preferredPort ?? 0);
       if (preferredPort !== undefined && port !== preferredPort) {
-        await native.stop();
+        await native.stop(routeId);
         throw new Error("AUN saved port could not be restored");
       }
       reservedPort = port;
@@ -205,6 +224,7 @@ export function createAunNetwork({
     reserve,
     start: async (config: AunNetworkConfig): Promise<string> => {
       const currentGeneration = ++generation;
+      let clientConnected = false;
       try {
         await deactivate();
         if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
@@ -214,16 +234,21 @@ export function createAunNetwork({
         await reserve(config.port);
         if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
         const identity = await client.connect({
+          routeId,
           aid: config.phoneAid,
-          createIdentity: true,
+          createIdentity: config.createPhoneIdentity,
           ownerAid: config.hostAid,
+          hostDeviceId: config.hostDeviceId,
+          ...(config.ownershipId === undefined ? {} : { ownershipId: config.ownershipId }),
         });
+        clientConnected = true;
         if (config.ownershipId) {
           if (!client.enroll) throw new Error("AUN owner pairing is unavailable");
-          await client.enroll({
+          await client.enroll(routeId, {
             ownerAid: config.hostAid,
             hostDeviceId: config.hostDeviceId,
             ownershipId: config.ownershipId,
+            peerAuthorization: config.createPhoneIdentity === false,
           });
         }
         if (generation !== currentGeneration) throw new Error("AUN connection was cancelled");
@@ -232,11 +257,11 @@ export function createAunNetwork({
           ...(createId ? { createId } : {}),
           accept: (peer) => peer.aid === config.hostAid && peer.deviceId === config.hostDeviceId,
           send: (peer, payload) =>
-            client.send({ toAid: peer.aid, toDeviceId: peer.deviceId, payload }),
+            client.send({ routeId, toAid: peer.aid, toDeviceId: peer.deviceId, payload }),
           onOpen: (_peer, stream) => stream.close("Only the mobile client can open streams"),
         });
         tunnel = activeTunnel;
-        unsubscribe = client.onMessage((message) => {
+        unsubscribe = client.onMessage(routeId, (message) => {
           void activeTunnel
             .receive({ aid: message.fromAid, deviceId: message.fromDeviceId }, message.payload)
             .catch(() => undefined);
@@ -250,6 +275,7 @@ export function createAunNetwork({
         });
         return origin;
       } catch (error) {
+        if (clientConnected) await client.close(routeId).catch(() => undefined);
         if (generation === currentGeneration) {
           clearStreams();
           setSnapshot({
@@ -273,7 +299,7 @@ export function createAunNetwork({
       } finally {
         subscription.remove();
         reservedPort = undefined;
-        await native.stop();
+        await native.stop(routeId);
       }
     },
   };

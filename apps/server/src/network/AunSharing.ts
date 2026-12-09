@@ -37,6 +37,7 @@ export class AunSharing extends Context.Service<
     readonly setPairing: (pairing?: {
       readonly ownershipId: string;
       readonly expiresAt: number;
+      readonly hostDeviceId: string;
     }) => Effect.Effect<void>;
     readonly current: Effect.Effect<AunNetworkStatus>;
     readonly changes: Stream.Stream<AunNetworkStatus>;
@@ -60,7 +61,9 @@ const make = Effect.gen(function* () {
   const status = yield* SubscriptionRef.make<AunNetworkStatus>({ state: "disabled", aid: "" });
   let activeAid: string | undefined;
   let activeHost: Awaited<ReturnType<typeof startAunHost>> | undefined;
-  let pairing: { readonly ownershipId: string; readonly expiresAt: number } | undefined;
+  let pairing:
+    | { readonly ownershipId: string; readonly expiresAt: number; readonly hostDeviceId: string }
+    | undefined;
   const authorizations = yield* Queue.make<{
     aid: string;
     hostAid: string;

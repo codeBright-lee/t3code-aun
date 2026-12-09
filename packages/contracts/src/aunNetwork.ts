@@ -41,4 +41,5 @@ export type AunOwnerEnrollmentMessage = {
   readonly type: "t3.aun.enroll.v1";
   readonly action: "request" | "ready";
   readonly ownershipId: string;
+  readonly peerAuthorization?: boolean;
 };

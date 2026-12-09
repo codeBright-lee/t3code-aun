@@ -223,13 +223,13 @@ function PairingForm({
       completed = true;
     } catch (error) {
       if (!isCurrent()) {
-        if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
+        if (enrollmentAttempt)
           await aunRoutes
             .resetUnpaired(abort.signal)
             .catch((cause: unknown) => aunRoutes.reportError(cause));
         return;
       }
-      if (enrollmentAttempt && aunRoutes.getSnapshot().saved?.environmentId === undefined)
+      if (enrollmentAttempt)
         await aunRoutes
           .resetUnpaired(abort.signal)
           .catch((cause: unknown) => aunRoutes.reportError(cause));

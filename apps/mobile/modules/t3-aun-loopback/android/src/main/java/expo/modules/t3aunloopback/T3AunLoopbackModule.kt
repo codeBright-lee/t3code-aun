@@ -7,31 +7,32 @@ import android.util.Base64
 
 class T3AunLoopbackModule : Module() {
   private val lifecycle = Any()
-  private var server: LoopbackServer? = null
+  private val servers = mutableMapOf<String, LoopbackServer>()
 
   override fun definition() = ModuleDefinition {
     Name("T3AunLoopback")
     Events("onSocket")
 
-    AsyncFunction("start") { preferredPort: Int? ->
+    AsyncFunction("start") { routeId: String, preferredPort: Int? ->
       synchronized(lifecycle) {
-        check(server == null) { "AUN loopback is already running" }
+        requireRouteId(routeId)
+        check(!servers.containsKey(routeId)) { "AUN route is already running" }
         val listener = LoopbackServer(preferredPort ?: 0, object : LoopbackServer.Listener {
-          override fun onOpen(id: Int) = report("open", id)
+          override fun onOpen(id: Int) = report(routeId, "open", id)
           override fun onData(id: Int, bytes: ByteArray) =
-            report("data", id, Base64.encodeToString(bytes, Base64.NO_WRAP))
-          override fun onEnd(id: Int) = report("end", id)
-          override fun onClose(id: Int, error: String?) = report("close", id, error = error)
+            report(routeId, "data", id, Base64.encodeToString(bytes, Base64.NO_WRAP))
+          override fun onEnd(id: Int) = report(routeId, "end", id)
+          override fun onClose(id: Int, error: String?) = report(routeId, "close", id, error = error)
         })
-        server = listener
+        servers[routeId] = listener
         mapOf("port" to listener.port())
       }
     }
 
-    AsyncFunction("stop") { stop() }
+    AsyncFunction("stop") { routeId: String -> stop(routeId) }
 
-    AsyncFunction("write") { streamId: String, data: String, promise: Promise ->
-      val active = synchronized(lifecycle) { server }
+    AsyncFunction("write") { routeId: String, streamId: String, data: String, promise: Promise ->
+      val active = synchronized(lifecycle) { servers[routeId] }
       if (active == null) {
         promise.reject("ERR_AUN_LOOPBACK_CLOSED", "AUN loopback is closed", null)
       } else {
@@ -44,12 +45,12 @@ class T3AunLoopbackModule : Module() {
       }
     }
 
-    Function("ackRead") { streamId: String ->
-      synchronized(lifecycle) { server }?.acknowledgeRead(socketId(streamId))
+    Function("ackRead") { routeId: String, streamId: String ->
+      synchronized(lifecycle) { servers[routeId] }?.acknowledgeRead(socketId(streamId))
     }
 
-    AsyncFunction("endOutput") { streamId: String, promise: Promise ->
-      val active = synchronized(lifecycle) { server }
+    AsyncFunction("endOutput") { routeId: String, streamId: String, promise: Promise ->
+      val active = synchronized(lifecycle) { servers[routeId] }
       if (active == null) {
         promise.reject("ERR_AUN_LOOPBACK_CLOSED", "AUN loopback is closed", null)
       } else {
@@ -57,19 +58,28 @@ class T3AunLoopbackModule : Module() {
       }
     }
 
-    AsyncFunction("close") { streamId: String ->
-      synchronized(lifecycle) { server }?.closeSocket(socketId(streamId))
+    AsyncFunction("close") { routeId: String, streamId: String ->
+      synchronized(lifecycle) { servers[routeId] }?.closeSocket(socketId(streamId))
     }
 
-    OnDestroy { stop() }
+    OnDestroy { stopAll() }
   }
 
   private fun socketId(value: String): Int =
     value.toIntOrNull()?.takeIf { it > 0 } ?: error("Invalid AUN loopback stream")
 
-  private fun stop() {
-    val active = synchronized(lifecycle) { server.also { server = null } }
+  private fun requireRouteId(value: String) {
+    require(value.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid AUN route id" }
+  }
+
+  private fun stop(routeId: String) {
+    val active = synchronized(lifecycle) { servers.remove(routeId) }
     active?.close()
+  }
+
+  private fun stopAll() {
+    val active = synchronized(lifecycle) { servers.values.toList().also { servers.clear() } }
+    active.forEach { it.close() }
   }
 
   private fun completion(promise: Promise) = object : LoopbackServer.Completion {
@@ -79,8 +89,8 @@ class T3AunLoopbackModule : Module() {
     }
   }
 
-  private fun report(type: String, id: Int, data: String? = null, error: String? = null) {
-    val event = mutableMapOf<String, Any>("type" to type, "streamId" to id.toString())
+  private fun report(routeId: String, type: String, id: Int, data: String? = null, error: String? = null) {
+    val event = mutableMapOf<String, Any>("routeId" to routeId, "type" to type, "streamId" to id.toString())
     if (data != null) event["data"] = data
     if (error != null) event["error"] = error
     runCatching { sendEvent("onSocket", event) }

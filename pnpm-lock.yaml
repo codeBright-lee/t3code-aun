@@ -601,8 +601,8 @@ importers:
   apps/mobile:
     dependencies:
       '@agentunion/fastaun-browser':
-        specifier: 0.5.47
-        version: 0.5.47
+        specifier: 0.5.48
+        version: 0.5.48
       '@clerk/expo':
         specifier: 4.17.6
         version: 4.17.6(cf1a39caf7f249451c54204fb98d7586)
@@ -923,8 +923,8 @@ importers:
   apps/server:
     dependencies:
       '@agentunion/fastaun':
-        specifier: 0.5.47
-        version: 0.5.47(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+        specifier: 0.5.48
+        version: 0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.321
         version: 0.3.321(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
@@ -1793,8 +1793,8 @@ importers:
   packages/network-aun:
     dependencies:
       '@agentunion/fastaun':
-        specifier: 0.5.47
-        version: 0.5.47(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+        specifier: 0.5.48
+        version: 0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -2791,12 +2791,13 @@ packages:
       typescript:
         optional: true
 
-  '@agentunion/fastaun-browser@0.5.47':
-    resolution: {integrity: sha512-a5XdHlYd45Zq1CQf5c1yBGuJLx8pqnIhgi9jFVk0FrY6NDzvt00CJF29N4SB/TQkratKP4nd/JZSt4JUOw/b2Q==}
+  '@agentunion/fastaun-browser@0.5.48':
+    resolution: {integrity: sha512-mbT2OsFCD/RZ7ZXo1zqGFcpEZ3dMGmaKDvIf9dXg8CqHGjGZSS0tAKBdk3R/N/KtjdLyx7wuEscpSvaVsLep6w==}
 
-  '@agentunion/fastaun@0.5.47':
-    resolution: {integrity: sha512-nS/6nI4CJvrFzB85IC7gxKHfCfiux9PYo5KKyfkXHBMgzLl0ACCprE4HuzErQKkCjje5VCIXhmvlUw7VJymdsw==}
+  '@agentunion/fastaun@0.5.48':
+    resolution: {integrity: sha512-tuxyYg2IhBTVbM0A+6wylszOxA41cd9n8H+u5ljoL12FGRZ4giYB7EjA168wIL9fqRx0j3EWqB0krQoT1p+Ezg==}
     engines: {node: '>=22.16.0'}
+
   '@ai-sdk/gateway@4.0.160':
     resolution: {integrity: sha512-CE5n2rOyNNcxX3Ao2NndCDXGnb7jhikeM581XPkzlIh1U6iOayZAibbcTDNRPdI5cWa5Ei4QNjN4ZuJWmt+IGA==}
     engines: {node: '>=22'}
@@ -12582,6 +12583,7 @@ packages:
   nodemailer@10.4.0:
     resolution: {integrity: sha512-fyy6r4Q5euRJ9Qr3Cts9K7SZrfe9zmz9oLOYiAR02MEJRDRci+99y0OoYBYBgpLffOqkkjXrB/d26VfiMje/kA==}
     engines: {node: '>=20.0.0'}
+
   nopt@8.1.0:
     resolution: {integrity: sha512-ieGu42u/Qsa4TFktmaKEwM6MQH0pOWnaB3htzh0JRtx84+Mebc0cbZYN5bC+6WTZ4+77xrL9Pn5m7CV6VIkV7A==}
     engines: {node: ^18.17.0 || >=20.5.0}
@@ -14967,12 +14969,12 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@agentunion/fastaun-browser@0.5.47':
+  '@agentunion/fastaun-browser@0.5.48':
     dependencies:
       '@noble/curves': 2.4.0
       yaml: 2.9.0
 
-  '@agentunion/fastaun@0.5.47(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
+  '@agentunion/fastaun@0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
     dependencies:
       '@noble/curves': 2.4.0
       imapflow: 2.11.0
@@ -14982,6 +14984,7 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
   '@ai-sdk/gateway@4.0.160(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.40
@@ -25051,6 +25054,7 @@ snapshots:
   node-releases@2.0.55: {}
 
   nodemailer@10.4.0: {}
+
   nopt@8.1.0:
     dependencies:
       abbrev: 3.0.1

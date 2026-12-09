@@ -116,7 +116,11 @@ const make = Effect.gen(function* () {
         ),
       (issued) =>
         Effect.gen(function* () {
-          yield* sharing.setPairing({ ownershipId, expiresAt });
+          yield* sharing.setPairing({
+            ownershipId,
+            expiresAt,
+            hostDeviceId: initial.status.deviceId!,
+          });
           return yield* Effect.try({
             try: () => {
               const qrUrl = createAunEnrollmentQr({

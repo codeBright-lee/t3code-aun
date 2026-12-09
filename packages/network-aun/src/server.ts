@@ -70,6 +70,7 @@ export async function startAunHost(options: HostOptions) {
   const allowed = new Set(options.allowedPeers);
   const enrollment = createOwnerEnrollment({
     hostAid: options.aid,
+    getHostDeviceId: () => deviceId,
     now: Date.now,
     accept: async (operationId) => {
       current();

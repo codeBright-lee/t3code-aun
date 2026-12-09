@@ -2,10 +2,22 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createMobileAunClient, parseAunHostMessage } from "./sdk-bridge";
 
+const routeId = "route-1";
+const connectInput = (
+  input: { routeId?: string; aid?: string; createIdentity?: boolean } = {},
+) => ({
+  routeId,
+  aid: "phone.example.net",
+  ownerAid: "linux.example.net",
+  hostDeviceId: "linux-device",
+  ...input,
+});
+
 describe("AUN Android SDK bridge", () => {
   it("waits for its local WebView before sending a connection request", async () => {
     const client = createMobileAunClient();
-    const connecting = client.connect({ aid: "phone.example.net", createIdentity: true });
+    const connecting = client.connect(connectInput({ createIdentity: true }));
+    const hostKey = client.getSnapshot().hostKey;
     const post = vi.fn();
     client.attach(post);
     expect(post).not.toHaveBeenCalled();
@@ -14,13 +26,20 @@ describe("AUN Android SDK bridge", () => {
     const command = JSON.parse(post.mock.calls[0]![0] as string);
     expect(command).toMatchObject({
       op: "connect",
+      routeId,
       aid: "phone.example.net",
+      ownerAid: "linux.example.net",
+      hostDeviceId: "linux-device",
       createIdentity: true,
     });
+    client.receive(JSON.stringify({ type: "connection-state", routeId, connected: false }));
+    expect(client.getSnapshot().status).toBe("starting");
+    client.receive(JSON.stringify({ type: "connection-state", routeId, connected: true }));
     client.receive(
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "phone-device" },
       }),
     );
@@ -29,6 +48,7 @@ describe("AUN Android SDK bridge", () => {
       deviceId: "phone-device",
     });
     expect(client.getSnapshot().status).toBe("connected");
+    expect(client.getSnapshot().hostKey).toBe(hostKey);
     client.detach();
   });
 
@@ -37,17 +57,19 @@ describe("AUN Android SDK bridge", () => {
     const post = vi.fn();
     client.attach(post);
     client.receive(JSON.stringify({ type: "host-ready" }));
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const command = JSON.parse(post.mock.calls[0]![0] as string);
     client.receive(
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
     );
     await connecting;
     const sending = client.send({
+      routeId,
       toAid: "linux.example.net",
       toDeviceId: "linux-device",
       payload: { type: "t3.network.v1", id: "stream" },
@@ -58,13 +80,57 @@ describe("AUN Android SDK bridge", () => {
     expect(client.getSnapshot().status).toBe("error");
   });
 
+  it("closes one peer route without disabling another route on the same phone AID", async () => {
+    const client = createMobileAunClient();
+    const post = vi.fn();
+    client.attach(post);
+    client.receive(JSON.stringify({ type: "host-ready" }));
+    const connect = async (peerRouteId: string) => {
+      const connecting = client.connect(connectInput({ routeId: peerRouteId }));
+      const command = JSON.parse(post.mock.lastCall![0] as string);
+      client.receive(
+        JSON.stringify({
+          type: "result",
+          id: command.id,
+          routeId: peerRouteId,
+          value: { aid: "phone.example.net", deviceId: "phone-device" },
+        }),
+      );
+      await connecting;
+    };
+    await connect("route-239");
+    await connect("route-246");
+    expect(client.getSnapshot("route-239").status).toBe("connected");
+    expect(client.getSnapshot("route-246").status).toBe("connected");
+
+    const closing = client.close("route-239");
+    const closeCommand = JSON.parse(post.mock.lastCall![0] as string);
+    client.receive(JSON.stringify({ type: "result", id: closeCommand.id, routeId: "route-239" }));
+    await closing;
+    expect(client.getSnapshot("route-239").status).toBe("disabled");
+    expect(client.getSnapshot("route-246").status).toBe("connected");
+
+    const sending = client.send({
+      routeId: "route-246",
+      toAid: "linux-246.example.net",
+      toDeviceId: "host-246",
+      payload: { type: "t3.network.v1" },
+    });
+    const sendCommand = JSON.parse(post.mock.lastCall![0] as string);
+    expect(sendCommand.routeId).toBe("route-246");
+    client.receive(JSON.stringify({ type: "result", id: sendCommand.id, routeId: "route-246" }));
+    await sending;
+    client.detach();
+  });
+
   it("delivers only validated network messages and removes unsubscribed consumers", () => {
     const client = createMobileAunClient();
     const consume = vi.fn();
-    const remove = client.onMessage(consume);
+    const remove = client.onMessage(routeId, consume);
     client.attach(() => {});
     const message = {
       type: "message",
+      routeId,
       fromAid: "linux.example.net",
       fromDeviceId: "linux-device",
       payload: { type: "t3.network.v1", stream: "one" },
@@ -96,12 +162,12 @@ describe("AUN Android SDK bridge", () => {
   it("rejects stale process events after the host is replaced", async () => {
     const client = createMobileAunClient();
     const oldGeneration = client.attach(() => {});
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const rejected = expect(connecting).rejects.toThrow("AUN SDK host replaced");
     const post = vi.fn();
     const generation = client.attach(post);
     await rejected;
-    const next = client.connect({ aid: "phone.example.net" });
+    const next = client.connect(connectInput());
     client.receive(JSON.stringify({ type: "host-ready" }), oldGeneration);
     expect(post).not.toHaveBeenCalled();
     client.receive(JSON.stringify({ type: "host-ready" }), generation);
@@ -110,6 +176,7 @@ describe("AUN Android SDK bridge", () => {
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
       oldGeneration,
@@ -119,6 +186,7 @@ describe("AUN Android SDK bridge", () => {
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
       generation,
@@ -131,7 +199,7 @@ describe("AUN Android SDK bridge", () => {
     vi.useFakeTimers();
     try {
       const client = createMobileAunClient();
-      const connecting = client.connect({ aid: "phone.example.net" });
+      const connecting = client.connect(connectInput());
       const rejected = expect(connecting).rejects.toThrow("timed out");
       await vi.runAllTimersAsync();
       await rejected;
@@ -145,27 +213,42 @@ describe("AUN Android SDK bridge", () => {
     }
   });
 
+  it("cancels a queued connect when its route closes before the SDK host is ready", async () => {
+    const client = createMobileAunClient();
+    const connecting = client.connect(connectInput());
+    const rejected = expect(connecting).rejects.toThrow("route closed");
+    await client.close(routeId);
+    await rejected;
+
+    const post = vi.fn();
+    client.attach(post);
+    client.receive(JSON.stringify({ type: "host-ready" }));
+    expect(post).not.toHaveBeenCalled();
+    client.detach();
+  });
+
   it("can reconnect using the same mounted SDK host after close", async () => {
     const client = createMobileAunClient();
     const post = vi.fn();
     client.attach(post);
     client.receive(JSON.stringify({ type: "host-ready" }));
     const connect = async () => {
-      const connecting = client.connect({ aid: "phone.example.net" });
+      const connecting = client.connect(connectInput());
       const command = JSON.parse(post.mock.lastCall![0] as string);
       client.receive(
         JSON.stringify({
           type: "result",
           id: command.id,
+          routeId,
           value: { aid: "phone.example.net", deviceId: "device" },
         }),
       );
       await connecting;
     };
     await connect();
-    const closing = client.close();
+    const closing = client.close(routeId);
     const closeCommand = JSON.parse(post.mock.lastCall![0] as string);
-    client.receive(JSON.stringify({ type: "result", id: closeCommand.id }));
+    client.receive(JSON.stringify({ type: "result", id: closeCommand.id, routeId }));
     await closing;
     expect(client.getSnapshot().status).toBe("disabled");
     await connect();
@@ -178,22 +261,28 @@ describe("AUN Android SDK bridge", () => {
     const post = vi.fn();
     client.attach(post);
     client.receive(JSON.stringify({ type: "host-ready" }));
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const command = JSON.parse(post.mock.lastCall![0] as string);
     client.receive(
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
     );
     await connecting;
-    client.receive(JSON.stringify({ type: "connection-state", connected: false }));
+    client.receive(JSON.stringify({ type: "connection-state", routeId, connected: false }));
     expect(client.getSnapshot().status).toBe("error");
     await expect(
-      client.send({ toAid: "linux.example.net", payload: { type: "t3.network.v1" } }),
+      client.send({
+        routeId,
+        toAid: "linux.example.net",
+        toDeviceId: "linux-device",
+        payload: { type: "t3.network.v1" },
+      }),
     ).rejects.toThrow("not connected");
-    client.receive(JSON.stringify({ type: "connection-state", connected: true }));
+    client.receive(JSON.stringify({ type: "connection-state", routeId, connected: true }));
     expect(client.getSnapshot().status).toBe("connected");
     client.detach();
   });
@@ -203,32 +292,38 @@ describe("AUN Android SDK bridge", () => {
     const post = vi.fn();
     client.attach(post);
     client.receive(JSON.stringify({ type: "host-ready" }));
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const command = JSON.parse(post.mock.lastCall![0] as string);
     client.receive(
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
     );
     await connecting;
-    const sending = client.send({ toAid: "linux.example.net", payload: { type: "t3.network.v1" } });
-    const rejected = expect(sending).rejects.toThrow("Gateway disconnected");
-    client.receive(JSON.stringify({ type: "connection-state", connected: false }));
+    const sending = client.send({
+      routeId,
+      toAid: "linux.example.net",
+      toDeviceId: "linux-device",
+      payload: { type: "t3.network.v1" },
+    });
+    const rejected = expect(sending).rejects.toThrow("AUN_GATEWAY_DISCONNECTED");
+    client.receive(JSON.stringify({ type: "connection-state", routeId, connected: false }));
     client.detach();
     await rejected;
   });
 
   it("reports bootstrap failure and changes host key when a new connection is requested", async () => {
     const client = createMobileAunClient();
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const hostKey = client.getSnapshot().hostKey;
     client.attach(() => {});
     const rejected = expect(connecting).rejects.toThrow("AUN SDK could not start");
     client.receive(JSON.stringify({ type: "host-error", error: "AUN SDK could not start" }));
     await rejected;
-    const retry = client.connect({ aid: "phone.example.net" });
+    const retry = client.connect(connectInput());
     const stopped = expect(retry).rejects.toThrow("host stopped");
     expect(client.getSnapshot().hostKey).not.toBe(hostKey);
     client.detach();
@@ -240,31 +335,42 @@ describe("AUN Android SDK bridge", () => {
     const post = vi.fn();
     client.attach(post);
     client.receive(JSON.stringify({ type: "host-ready" }));
-    const connecting = client.connect({ aid: "phone.example.net" });
+    const connecting = client.connect(connectInput());
     const command = JSON.parse(post.mock.lastCall![0] as string);
     client.receive(
       JSON.stringify({
         type: "result",
         id: command.id,
+        routeId,
         value: { aid: "phone.example.net", deviceId: "device" },
       }),
     );
     await connecting;
     const sends = Promise.allSettled(
       Array.from({ length: 64 }, () =>
-        client.send({ toAid: "linux.example.net", payload: { type: "t3.network.v1" } }),
+        client.send({
+          routeId,
+          toAid: "linux.example.net",
+          toDeviceId: "linux-device",
+          payload: { type: "t3.network.v1" },
+        }),
       ),
     );
     await expect(
-      client.send({ toAid: "linux.example.net", payload: { type: "t3.network.v1" } }),
+      client.send({
+        routeId,
+        toAid: "linux.example.net",
+        toDeviceId: "linux-device",
+        payload: { type: "t3.network.v1" },
+      }),
     ).rejects.toThrow("queue is full");
-    const closing = client.close().then(
+    const closing = client.close(routeId).then(
       () => undefined,
       (error: unknown) => error,
     );
     const closeCommand = JSON.parse(post.mock.lastCall![0] as string);
     expect(closeCommand.op).toBe("close");
-    client.receive(JSON.stringify({ type: "result", id: closeCommand.id }));
+    client.receive(JSON.stringify({ type: "result", id: closeCommand.id, routeId }));
     expect(await closing).toBeUndefined();
     const results = await sends;
     expect(results.every((result) => result.status === "rejected")).toBe(true);

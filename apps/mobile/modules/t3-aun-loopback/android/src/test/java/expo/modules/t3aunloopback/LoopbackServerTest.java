@@ -122,6 +122,30 @@ public final class LoopbackServerTest {
     }
   }
 
+  private static void keepsParallelEnvironmentListenersIndependent() throws Exception {
+    Events peer239 = new Events();
+    Events peer246 = new Events();
+    LoopbackServer route239 = new LoopbackServer(0, peer239);
+    LoopbackServer route246 = new LoopbackServer(0, peer246);
+    try (Socket client239 = new Socket("127.0.0.1", route239.port());
+         Socket client246 = new Socket("127.0.0.1", route246.port())) {
+      Event socket239 = peer239.take("open");
+      Event socket246 = peer246.take("open");
+      route239.close();
+      check(client239.getInputStream().read() == -1, "Stopping one environment left its socket open");
+
+      route246.acknowledgeOpen(socket246.id);
+      client246.getOutputStream().write(new byte[] {42});
+      Event data = peer246.take("data");
+      check(data.id == socket246.id && data.bytes[0] == 42,
+        "Stopping another environment affected its socket");
+      check(socket239.id != socket246.id, "Parallel routes reused a socket id");
+    } finally {
+      route239.close();
+      route246.close();
+    }
+  }
+
   private static void rebindsOnlyRequestedLoopbackPort() throws Exception {
     Events events = new Events();
     LoopbackServer server = new LoopbackServer(0, events);
@@ -199,10 +223,11 @@ public final class LoopbackServerTest {
     forwardsChunksWithoutWaitingForEndAndPreservesHalfClose();
     appliesReadBackpressureAndReleasesBlockedReadsWhenStopped();
     keepsSocketIdsSeparateAndRejectsOversizedWrites();
+    keepsParallelEnvironmentListenersIndependent();
     rebindsOnlyRequestedLoopbackPort();
     neverReusesAnIdentifierAfterRestart();
     validatesAndCompletesNativeWrites();
     rejectsConnectionsPastLimit();
-    System.out.println("LoopbackServer: 7 integration checks passed.");
+    System.out.println("LoopbackServer: 8 integration checks passed.");
   }
 }

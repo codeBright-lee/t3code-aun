@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createPhoneIdentityStore } from "./identity";
 
-it("creates the phone AID on this device and reuses it across retries and owner-specific restarts", async () => {
+it("reuses one device phone AID across multiple host owners", async () => {
   const values = new Map<string, string>();
   const createId = vi
     .fn(() => "0123456789abcdef0123456789abcdef")
@@ -14,17 +14,20 @@ it("creates the phone AID on this device and reuses it across retries and owner-
     createId,
   };
   const identities = createPhoneIdentityStore(storage);
-  const [first, second] = await Promise.all([
+  const [first, retry] = await Promise.all([
     identities.get("linux.agentid.cn"),
     identities.get("linux.agentid.cn"),
   ]);
-  expect(first).toBe("t3-android-11111111111111111111111111111111.agentid.cn");
-  expect(second).toBe(first);
+  expect(first.aid).toBe("t3-android-11111111111111111111111111111111.agentid.cn");
+  expect(first.existing).toBe(false);
+  expect(retry).toEqual({ aid: first.aid, existing: true });
   expect(createId).toHaveBeenCalledTimes(1);
-  expect(await createPhoneIdentityStore(storage).get("linux.agentid.cn")).toBe(first);
+  expect(await identities.get("other.agentid.cn")).toEqual({ aid: first.aid, existing: true });
+  expect(await createPhoneIdentityStore(storage).get("other.agentid.cn")).toEqual({
+    aid: first.aid,
+    existing: true,
+  });
   expect(createId).toHaveBeenCalledTimes(1);
-  expect(await identities.get("other.agentid.cn")).not.toBe(first);
-  expect(createId).toHaveBeenCalledTimes(2);
 });
 
 it("does not replace corrupt identity records or failed persistence with a new identity", async () => {

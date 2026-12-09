@@ -4,10 +4,15 @@ import type { Peer } from "./tunnel.ts";
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export type OwnerPairing = { readonly ownershipId: string; readonly expiresAt: number };
+export type OwnerPairing = {
+  readonly ownershipId: string;
+  readonly expiresAt: number;
+  readonly hostDeviceId: string;
+};
 
 export function createOwnerEnrollment(deps: {
   hostAid: string;
+  getHostDeviceId: () => string | undefined;
   now: () => number;
   accept: (operationId: string) => Promise<void>;
   checkOwner: (subAid: string) => Promise<boolean>;
@@ -19,6 +24,7 @@ export function createOwnerEnrollment(deps: {
         peer?: Peer;
         request?: { subAid: string; operationId: string };
         approved?: boolean;
+        peerAuthorization?: boolean;
       })
     | undefined;
   let processing: Promise<void> | undefined;
@@ -46,7 +52,7 @@ export function createOwnerEnrollment(deps: {
           await deps.accept(request.operationId);
           assertCurrent();
         }
-        if (!(await deps.checkOwner(current.peer!.aid))) {
+        if (!current.peerAuthorization && !(await deps.checkOwner(current.peer!.aid))) {
           if (!request) return;
           throw new Error("AUN owner consensus is not confirmed");
         }
@@ -79,9 +85,12 @@ export function createOwnerEnrollment(deps: {
         peer.aid === deps.hostAid ||
         (pairing.peer &&
           (pairing.peer.aid !== peer.aid || pairing.peer.deviceId !== peer.deviceId)) ||
-        (pairing.request && pairing.request.subAid !== peer.aid)
+        (pairing.request && pairing.request.subAid !== peer.aid) ||
+        pairing.hostDeviceId !== deps.getHostDeviceId()
       )
         return;
+      if (payload.peerAuthorization === true) pairing.peerAuthorization = true;
+      else if (pairing.peerAuthorization === true) return;
       pairing.peer = peer;
       await complete();
     },

@@ -265,6 +265,7 @@ it.live("persists a QR-approved peer through the running host without reconnecti
     yield* sharing.setPairing({
       ownershipId: "3a3fc8fb-7b18-4aa9-a7ce-84c568c4321e",
       expiresAt: (yield* Clock.currentTimeMillis) + 60_000,
+      hostDeviceId: "host-device",
     });
     yield* Effect.promise(() => authorize("new-phone.aun"));
     expect((yield* settings.getSettings).aunNetwork.allowedPeers).toContain("new-phone.aun");

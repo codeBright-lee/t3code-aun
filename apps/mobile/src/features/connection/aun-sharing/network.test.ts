@@ -11,6 +11,7 @@ import { createAunRouteManager } from "./route-manager";
 
 const phone = { aid: "phone.example.org", deviceId: "phone-device" };
 const host = { aid: "linux.example.org", deviceId: "linux-device" };
+const routeId = "route-1";
 const config = { phoneAid: phone.aid, hostAid: host.aid, hostDeviceId: host.deviceId };
 
 function deferred<T>() {
@@ -23,21 +24,21 @@ function deferred<T>() {
 
 function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStream) => void) {
   let socketEvent: (event: AunSocketEvent) => void = () => {};
-  let incoming: Parameters<NetworkClient["onMessage"]>[0] = () => {};
+  let incoming: Parameters<NetworkClient["onMessage"]>[1] = () => {};
   const opened = deferred<TunnelStream>();
   const read = deferred<void>();
   const written = deferred<void>();
   const native = {
-    start: vi.fn(async () => ({ port: 42815 })),
-    stop: vi.fn(async () => {}),
-    write: vi.fn(async () => {
+    start: vi.fn(async (_routeId: string, _port?: number) => ({ port: 42815 })),
+    stop: vi.fn(async (_routeId: string) => {}),
+    write: vi.fn(async (_routeId: string, _streamId: string, _data: string) => {
       written.resolve();
     }),
-    ackRead: vi.fn((_id: string) => {
+    ackRead: vi.fn((_routeId: string, _id: string) => {
       read.resolve();
     }),
-    endOutput: vi.fn(async () => {}),
-    close: vi.fn(async () => {}),
+    endOutput: vi.fn(async (_routeId: string, _id: string) => {}),
+    close: vi.fn(async (_routeId: string, _id: string) => {}),
     addListener: (_event: "onSocket", handler: typeof socketEvent) => {
       socketEvent = handler;
       return { remove: vi.fn() };
@@ -56,12 +57,12 @@ function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStrea
   });
   const client: NetworkClient = {
     connect: vi.fn(async () => phone),
-    close: vi.fn(async () => {}),
+    close: vi.fn(async (_routeId: string) => {}),
     send: async ({ payload }) => {
       sent.push(payload as TunnelFrame);
       await server.receive(phone, payload);
     },
-    onMessage: (handler) => {
+    onMessage: (_routeId, handler) => {
       incoming = handler;
       return () => {
         incoming = () => {};
@@ -72,6 +73,7 @@ function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStrea
   const network = createAunNetwork({
     native,
     client,
+    routeId,
     prepare,
     createId: () => `mobile-stream-${String(++nextId).padStart(32, "0")}`,
   });
@@ -84,7 +86,7 @@ function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStrea
     read,
     written,
     sent,
-    emit: (event: AunSocketEvent) => socketEvent(event),
+    emit: (event: Omit<AunSocketEvent, "routeId">) => socketEvent({ ...event, routeId }),
     receive: (fromAid: string, fromDeviceId: string, payload: Record<string, unknown>) =>
       incoming({ fromAid, fromDeviceId, payload }),
     close: async () => {
@@ -104,11 +106,15 @@ describe("Android AUN network adapter", () => {
         saved = value!;
       },
       network: () => f.network,
+      createId: () => routeId,
     });
     try {
       await manager.restore();
       expect(f.client.connect).toHaveBeenCalledTimes(1);
-      manager.sdkStateChanged("error", "AUN SDK host stopped");
+      expect(f.client.connect).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerAid: host.aid, hostDeviceId: host.deviceId }),
+      );
+      manager.sdkStateChanged(routeId, "error", "AUN SDK host stopped");
       expect(f.network.getSnapshot().status).toBe("error");
       const closed = deferred<undefined>();
       f.native.close.mockImplementationOnce(async () => {
@@ -120,8 +126,8 @@ describe("Android AUN network adapter", () => {
       await stream!.accept();
       await f.read.promise;
       expect(f.client.connect).toHaveBeenCalledTimes(2);
-      expect(f.native.ackRead).toHaveBeenCalledWith("after-sdk-stopped");
-      expect(manager.getSnapshot().saved?.enabled).toBe(true);
+      expect(f.native.ackRead).toHaveBeenCalledWith(routeId, "after-sdk-stopped");
+      expect(manager.getSnapshot().routes[0]?.saved.enabled).toBe(true);
     } finally {
       await f.close();
     }
@@ -141,15 +147,16 @@ describe("Android AUN network adapter", () => {
       read: async () => JSON.stringify({ ...config, port: 42815, enabled: true }),
       write: async () => {},
       network: () => f.network,
+      createId: () => routeId,
     });
     const acknowledged = new Set<string>();
-    f.native.ackRead.mockImplementation((id: string) => {
+    f.native.ackRead.mockImplementation((_routeId: string, id: string) => {
       acknowledged.add(id);
       if (acknowledged.size === 3) reading.resolve();
     });
     try {
       await manager.restore();
-      manager.sdkStateChanged("error", "AUN Gateway disconnected");
+      manager.sdkStateChanged(routeId, "error", "AUN Gateway disconnected");
       vi.mocked(f.client.connect).mockImplementationOnce(async () => {
         connecting.resolve();
         await connected.promise;
@@ -183,20 +190,21 @@ describe("Android AUN network adapter", () => {
       read: async () => JSON.stringify({ ...config, port: 42815, enabled: true }),
       write: async () => {},
       network: () => f.network,
+      createId: () => routeId,
     });
     try {
       await manager.restore();
-      manager.sdkStateChanged("error", "AUN SDK host stopped");
+      manager.sdkStateChanged(routeId, "error", "AUN SDK host stopped");
       vi.mocked(f.client.connect).mockRejectedValueOnce(new Error("Gateway unavailable"));
       f.emit({ type: "open", streamId: "failed-retry" });
       await expect(attempts[0]).rejects.toThrow("Gateway unavailable");
-      expect(f.native.close).toHaveBeenCalledWith("failed-retry");
-      expect(manager.getSnapshot().saved?.enabled).toBe(true);
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "failed-retry");
+      expect(manager.getSnapshot().routes[0]?.saved.enabled).toBe(true);
       f.emit({ type: "open", streamId: "next-retry" });
       await (await f.opened.promise).accept();
       await f.read.promise;
       expect(f.client.connect).toHaveBeenCalledTimes(3);
-      expect(f.native.ackRead).toHaveBeenCalledWith("next-retry");
+      expect(f.native.ackRead).toHaveBeenCalledWith(routeId, "next-retry");
     } finally {
       await f.close();
     }
@@ -233,15 +241,16 @@ describe("Android AUN network adapter", () => {
       read: async () => JSON.stringify({ ...config, port: 42815, enabled: false }),
       write: async () => {},
       network: () => f.network,
+      createId: () => routeId,
     });
     try {
       await manager.canUseOrigin("http://127.0.0.1:42815");
       f.emit({ type: "open", streamId: "disabled-route" });
       await closed.promise;
       expect(f.client.connect).not.toHaveBeenCalled();
-      expect(f.native.close).toHaveBeenCalledWith("disabled-route");
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "disabled-route");
       expect(f.native.ackRead).not.toHaveBeenCalled();
-      expect(manager.getSnapshot().saved?.enabled).toBe(false);
+      expect(manager.getSnapshot().routes[0]?.saved.enabled).toBe(false);
     } finally {
       await f.close();
     }
@@ -251,17 +260,18 @@ describe("Android AUN network adapter", () => {
     const release = deferred<void>();
     const connecting = deferred<void>();
     const f = fixture(() => manager.restore());
-    let saved = JSON.stringify({ ...config, port: 42815, enabled: true });
+    let saved = JSON.stringify({ ...config, port: 42815, enabled: true, environmentId: "env-1" });
     const manager = createAunRouteManager({
       read: async () => saved,
       write: async (value) => {
         saved = value!;
       },
       network: () => f.network,
+      createId: () => routeId,
     });
     try {
       await manager.restore();
-      manager.sdkStateChanged("error", "AUN SDK host stopped");
+      manager.sdkStateChanged(routeId, "error", "AUN SDK host stopped");
       vi.mocked(f.client.connect).mockImplementationOnce(async () => {
         connecting.resolve();
         await release.promise;
@@ -270,12 +280,12 @@ describe("Android AUN network adapter", () => {
       f.emit({ type: "open", streamId: "disabled-during-retry" });
       await connecting.promise;
       const rejected = expect(manager.restore()).rejects.toThrow("cancelled");
-      await manager.disconnect();
+      await manager.disconnect("env-1");
       release.resolve();
       await rejected;
       expect(f.network.getSnapshot().status).toBe("disabled");
-      expect(manager.getSnapshot().saved?.enabled).toBe(false);
-      expect(f.native.close).toHaveBeenCalledWith("disabled-during-retry");
+      expect(manager.getSnapshot().routes[0]?.saved.enabled).toBe(false);
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "disabled-during-retry");
       expect(f.native.ackRead).not.toHaveBeenCalled();
       expect(f.sent).toHaveLength(0);
     } finally {
@@ -290,7 +300,7 @@ describe("Android AUN network adapter", () => {
       await expect(f.network.reserve(42815)).resolves.toBe("http://127.0.0.1:42815");
       expect(f.network.getSnapshot().status).toBe("disabled");
       f.emit({ type: "open", streamId: "before-sdk-ready" });
-      expect(f.native.close).toHaveBeenCalledWith("before-sdk-ready");
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "before-sdk-ready");
       expect(f.native.ackRead).not.toHaveBeenCalled();
     } finally {
       await f.close();
@@ -305,7 +315,7 @@ describe("Android AUN network adapter", () => {
       expect(f.native.ackRead).not.toHaveBeenCalled();
       remote.accept();
       await f.read.promise;
-      expect(f.native.ackRead).toHaveBeenCalledWith("tcp-1");
+      expect(f.native.ackRead).toHaveBeenCalledWith(routeId, "tcp-1");
     } finally {
       await f.close();
     }
@@ -333,7 +343,7 @@ describe("Android AUN network adapter", () => {
       expect(await received.promise).toEqual(data);
       await remote.write(data);
       await f.written.promise;
-      expect(f.native.write).toHaveBeenCalledWith("tcp-2", encodeBase64(data));
+      expect(f.native.write).toHaveBeenCalledWith(routeId, "tcp-2", encodeBase64(data));
       expect(f.sent.filter((frame) => frame.kind === "ack")).toHaveLength(0);
       releaseWrite.resolve();
     } finally {
@@ -428,10 +438,10 @@ describe("Android AUN network adapter", () => {
       (await f.opened.promise).accept();
       await f.read.promise;
       await f.network.suspend();
-      expect(f.native.close).toHaveBeenCalledWith("tcp-3");
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "tcp-3");
       expect(f.native.stop).not.toHaveBeenCalled();
       f.emit({ type: "open", streamId: "while-disabled" });
-      expect(f.native.close).toHaveBeenCalledWith("while-disabled");
+      expect(f.native.close).toHaveBeenCalledWith(routeId, "while-disabled");
     } finally {
       await f.close();
     }

@@ -15,7 +15,6 @@ function AndroidAunNetworkEntry() {
   const gt = useGT();
   const state = useSyncExternalStore(aunRoutes.subscribe, aunRoutes.getSnapshot);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   return (
     <View collapsable={false} className="gap-2">
@@ -24,68 +23,63 @@ function AndroidAunNetworkEntry() {
       </Text>
       <Text className="px-4 text-sm leading-normal text-foreground-muted">
         <T>
-          Scan the QR code in the host's AUN sharing settings. This phone creates its own AID and
-          the host approves it automatically.
+          Scan the QR code in the host's AUN sharing settings. This phone uses its device AID, and
+          each host approves it automatically.
         </T>
       </Text>
       <View className="overflow-hidden rounded-[26px] border-continuous bg-grouped-card">
-        {state.saved ? (
-          <ListRow
-            label={state.saved.enabled ? gt`Stop AUN sharing` : gt`Resume AUN sharing`}
-            disabled={busy}
-            onPress={() => {
-              setError(null);
-              setBusy(true);
-              const action = state.saved?.enabled
-                ? aunRoutes.disconnect()
-                : aunRoutes.connect(state.saved!);
-              void action
-                .catch((cause: unknown) =>
-                  setError(
-                    cause instanceof Error ? cause.message : gt`Could not connect over AUN.`,
-                  ),
-                )
-                .finally(() => setBusy(false));
-            }}
-          />
-        ) : null}
-        {state.saved && state.saved.environmentId === undefined ? (
-          <ListRow
-            label={gt`Reset AUN setup`}
-            disabled={busy}
-            onPress={() => {
-              setBusy(true);
-              void aunRoutes
-                .resetUnpaired()
-                .catch((cause: unknown) => aunRoutes.reportError(cause))
-                .finally(() => setBusy(false));
-            }}
-          />
-        ) : null}
+        {state.routes.map(({ saved, error }) => (
+          <View key={saved.routeId}>
+            {saved.environmentId ? (
+              <ListRow
+                label={saved.enabled ? gt`Stop AUN sharing` : gt`Resume AUN sharing`}
+                description={saved.hostAid}
+                disabled={busy}
+                onPress={() => {
+                  setBusy(true);
+                  void aunRoutes
+                    .setEnvironmentEnabled(saved.environmentId!, !saved.enabled)
+                    .catch((cause: unknown) => aunRoutes.reportError(cause, saved.routeId))
+                    .finally(() => setBusy(false));
+                }}
+              />
+            ) : (
+              <ListRow
+                label={gt`Reset AUN setup`}
+                description={saved.hostAid}
+                disabled={busy}
+                onPress={() => {
+                  setBusy(true);
+                  void aunRoutes
+                    .resetUnpaired(undefined, saved.routeId)
+                    .catch((cause: unknown) => aunRoutes.reportError(cause, saved.routeId))
+                    .finally(() => setBusy(false));
+                }}
+              />
+            )}
+            {error ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                className="px-4 pb-3 text-sm text-danger-foreground"
+              >
+                {error === "AUN_GATEWAY_DISCONNECTED" ||
+                error === "AUN_UNKNOWN_COMMAND" ||
+                error === "AUN_REQUEST_QUEUE_FULL"
+                  ? gt`Could not connect over AUN.`
+                  : error}
+              </Text>
+            ) : null}
+          </View>
+        ))}
       </View>
-      <Text
-        accessibilityLiveRegion="polite"
-        className="px-4 text-sm leading-normal text-foreground-muted"
-      >
-        {busy || state.status === "starting"
-          ? gt`Connecting to AUN…`
-          : state.status === "ready"
-            ? gt`AUN connected`
-            : state.status === "error"
-              ? gt`AUN unavailable`
-              : state.saved
-                ? gt`AUN disabled`
-                : gt`AUN not configured`}
-      </Text>
-      {state.phoneAid || state.saved?.phoneAid ? (
-        <Text
-          selectable
-          className="px-4 text-sm text-foreground-muted"
-        >{gt`Phone AID: ${{ aid: state.phoneAid ?? state.saved?.phoneAid ?? "" }}`}</Text>
+      {state.routes[0] ? (
+        <Text selectable className="px-4 text-sm text-foreground-muted">
+          {gt`Phone AID: ${{ aid: state.routes[0].saved.phoneAid }}`}
+        </Text>
       ) : null}
-      {error || state.error ? (
+      {state.error ? (
         <Text accessibilityLiveRegion="polite" className="px-4 text-sm text-danger-foreground">
-          {error ?? state.error}
+          {state.error}
         </Text>
       ) : null}
     </View>

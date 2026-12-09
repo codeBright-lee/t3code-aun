@@ -2,245 +2,178 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createAunRouteManager } from "./route-manager";
 import type { AunNetworkConfig, AunNetworkSnapshot } from "./network";
 
-const saved = {
+const legacyRoute = {
   phoneAid: "phone.example.org",
-  hostAid: "linux.example.org",
-  hostDeviceId: "host-device",
+  hostAid: "linux-239.example.org",
+  hostDeviceId: "host-239",
   port: 42815,
   enabled: true,
-  environmentId: "environment-1",
+  environmentId: "environment-239",
 };
 
-function fixture(
-  initial = JSON.stringify(saved),
-  beforeWrite: (next: string | null) => Promise<void> = async () => {},
-) {
-  let value: string | null = initial;
+function makeNetwork(port: number) {
   let snapshot: AunNetworkSnapshot = { status: "disabled" };
-  const network = {
+  return {
     getSnapshot: () => snapshot,
     subscribe: (_subscriber: () => void) => () => {},
     start: vi.fn(async (_config: AunNetworkConfig) => {
-      snapshot = { status: "ready", origin: "http://127.0.0.1:42815" };
+      snapshot = { status: "ready", origin: `http://127.0.0.1:${port}` };
       return snapshot.origin!;
     }),
-    reserve: vi.fn(async (_port?: number) => "http://127.0.0.1:42815"),
+    reserve: vi.fn(async (_port?: number) => `http://127.0.0.1:${port}`),
     suspend: vi.fn(async () => {
       snapshot = { status: "disabled" };
     }),
     fail: vi.fn(),
     dispose: vi.fn(async () => {}),
   };
+}
+
+function fixture(initial: string | null = JSON.stringify(legacyRoute)) {
+  let value = initial;
+  const networks = new Map<string, ReturnType<typeof makeNetwork>>();
+  let nextId = 0;
   const manager = createAunRouteManager({
     read: async () => value,
     write: async (next) => {
-      await beforeWrite(next);
       value = next;
     },
-    network: () => network,
+    network: (routeId) => {
+      let network = networks.get(routeId);
+      if (!network) {
+        network = makeNetwork(42815 + networks.size);
+        networks.set(routeId, network);
+      }
+      return network;
+    },
+    createId: () => `route-${++nextId}`,
   });
-  return { manager, network, read: () => value };
+  return { manager, networks, read: () => value };
 }
 
-describe("Android owned AUN route persistence", () => {
-  it("restores the listener before allowing its saved origin while leaving other routes independent", async () => {
+describe("Android AUN peer routes", () => {
+  it("migrates a saved route and adds another peer for the same phone AID", async () => {
     const f = fixture();
-    await expect(f.manager.canUseOrigin("https://another-machine.test")).resolves.toBe(true);
-    expect(f.network.start).not.toHaveBeenCalled();
-    await expect(f.manager.canUseOrigin("http://127.0.0.1:42815")).resolves.toBe(true);
-    expect(f.network.reserve).toHaveBeenCalledWith(42815);
-    expect(f.network.start).not.toHaveBeenCalled();
-  });
-
-  it("does not expose a saved loopback route when restoration fails", async () => {
-    const f = fixture();
-    f.network.reserve.mockRejectedValueOnce(new Error("Address already in use"));
-    await expect(f.manager.canUseOrigin("http://127.0.0.1:42815")).resolves.toBe(false);
-    await expect(f.manager.canUseOrigin("https://tailscale.example.org")).resolves.toBe(true);
-  });
-
-  it("disabling a registered environment stops only its AUN client and preserves a guarded origin", async () => {
-    const f = fixture();
+    await f.manager.load();
     await f.manager.restore();
-    await f.manager.setEnvironmentEnabled("unrelated", false);
-    expect(f.network.suspend).not.toHaveBeenCalled();
-    await f.manager.setEnvironmentEnabled("environment-1", false);
-    expect(f.network.suspend).toHaveBeenCalledOnce();
-    await expect(f.manager.canUseOrigin("http://127.0.0.1:42815")).resolves.toBe(true);
-    expect(JSON.parse(f.read()!)).toMatchObject({ enabled: false, port: 42815 });
-  });
-
-  it("rejects silently replacing a host behind a saved credential", async () => {
-    const f = fixture();
-    await expect(f.manager.connect({ ...saved, hostAid: "other.example.org" })).rejects.toThrow(
-      "Remove the current AUN environment",
-    );
-    expect(f.network.start).not.toHaveBeenCalled();
-  });
-
-  it("binds only the owned origin and rejects a different environment behind a saved route", async () => {
-    const f = fixture();
-    await f.manager.bindOrigin("https://other.example.org", "other-environment");
-    expect(JSON.parse(f.read()!).environmentId).toBe("environment-1");
     await expect(
-      f.manager.bindOrigin("http://127.0.0.1:42815", "other-environment"),
-    ).rejects.toThrow("different environment");
-  });
+      f.manager.connect({
+        phoneAid: legacyRoute.phoneAid,
+        hostAid: "linux-246.example.org",
+        hostDeviceId: "host-246",
+      }),
+    ).resolves.toBe("http://127.0.0.1:42816");
+    await f.manager.bindOrigin("http://127.0.0.1:42816", "environment-246");
 
-  it("does not re-enable a route if stopping overtakes a slow connect", async () => {
-    const f = fixture();
-    let finish!: (origin: string) => void;
-    let started!: () => void;
-    const starting = new Promise<void>((done) => {
-      started = done;
-    });
-    f.network.start.mockImplementationOnce(() => {
-      started();
-      return new Promise<string>((done) => {
-        finish = done;
-      });
-    });
-    const connecting = f.manager.connect(saved);
-    const rejected = expect(connecting).rejects.toThrow("cancelled");
-    await starting;
-    await f.manager.disconnect();
-    finish("http://127.0.0.1:42815");
-    await rejected;
-    expect(JSON.parse(f.read()!).enabled).toBe(false);
-  });
-
-  it("writes a later stop after a slow earlier connect save", async () => {
-    let release!: () => void;
-    let writing!: () => void;
-    const started = new Promise<void>((done) => {
-      writing = done;
-    });
-    const blocked = new Promise<void>((done) => {
-      release = done;
-    });
-    let writes = 0;
-    const f = fixture(JSON.stringify(saved), async () => {
-      if (++writes === 1) {
-        writing();
-        await blocked;
-      }
-    });
-    const connecting = f.manager.connect(saved);
-    const rejected = expect(connecting).rejects.toThrow("cancelled");
-    await started;
-    const stopping = f.manager.disconnect();
-    release();
-    await stopping;
-    await rejected;
-    expect(f.manager.getSnapshot().saved?.enabled).toBe(false);
-    expect(JSON.parse(f.read()!).enabled).toBe(false);
-  });
-
-  it("lets a failed unpaired setup be reset without changing a registered route", async () => {
-    const f = fixture(JSON.stringify({ ...saved, environmentId: undefined }));
-    await f.manager.resetUnpaired();
-    expect(f.read()).toBeNull();
-    const paired = fixture();
-    await expect(paired.manager.resetUnpaired()).rejects.toThrow(
-      "Remove the current AUN environment",
-    );
-    expect(paired.read()).not.toBeNull();
-  });
-
-  it("isolates corrupt AUN settings from the original sharing routes", async () => {
-    const f = fixture("{corrupt-json");
-    await expect(f.manager.canUseOrigin("http://127.0.0.1:42815")).resolves.toBe(false);
-    await expect(f.manager.canUseOrigin("https://tailscale.example.org")).resolves.toBe(true);
-    await expect(
-      f.manager.bindOrigin("https://tailscale.example.org", "old-environment"),
-    ).resolves.toBeUndefined();
-    await expect(
-      f.manager.setEnvironmentEnabled("old-environment", false),
-    ).resolves.toBeUndefined();
-    await expect(f.manager.removeEnvironment("old-environment")).resolves.toBeUndefined();
-    expect(f.network.start).not.toHaveBeenCalled();
-  });
-
-  it("stops AUN when only its route is removed while preserving other addresses", async () => {
-    const f = fixture();
-    await f.manager.restore();
-    await f.manager.reconcileRoutes("environment-1", [
-      "https://lan.example.org",
-      "http://127.0.0.1:42815",
+    expect(f.manager.getSnapshot().routes).toHaveLength(2);
+    expect(f.manager.getSnapshot().routes.map(({ saved }) => saved.phoneAid)).toEqual([
+      legacyRoute.phoneAid,
+      legacyRoute.phoneAid,
     ]);
-    expect(f.network.suspend).not.toHaveBeenCalled();
-    await f.manager.reconcileRoutes("unrelated", []);
-    expect(f.network.suspend).not.toHaveBeenCalled();
-    await f.manager.reconcileRoutes("environment-1", ["https://lan.example.org"]);
-    expect(f.network.suspend).toHaveBeenCalledOnce();
-    expect(f.read()).toBeNull();
+    expect(f.manager.getSnapshot().routes.map(({ saved }) => saved.hostAid)).toEqual([
+      legacyRoute.hostAid,
+      "linux-246.example.org",
+    ]);
+    expect(JSON.parse(f.read()!).version).toBe(2);
   });
 
-  it("removal shuts down AUN and keeps no pairing secret in its settings", async () => {
+  it("restores every enabled local listener on its own port", async () => {
+    const f = fixture();
+    await f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: "linux-246.example.org",
+      hostDeviceId: "host-246",
+    });
+    await f.manager.bindOrigin("http://127.0.0.1:42816", "environment-246");
+    await f.manager.restore();
+
+    expect(f.networks.get("route-1")?.start).toHaveBeenCalledWith(
+      expect.objectContaining({ port: 42815, hostAid: legacyRoute.hostAid }),
+    );
+    expect(f.networks.get("route-2")?.start).toHaveBeenCalledWith(
+      expect.objectContaining({ hostAid: "linux-246.example.org" }),
+    );
+  });
+
+  it("stopping and removing one environment leaves the other peer active", async () => {
     const f = fixture();
     await f.manager.restore();
-    await f.manager.removeEnvironment("environment-1");
-    expect(f.network.suspend).toHaveBeenCalledOnce();
+    await f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: "linux-246.example.org",
+      hostDeviceId: "host-246",
+    });
+    await f.manager.bindOrigin("http://127.0.0.1:42816", "environment-246");
+
+    await f.manager.setEnvironmentEnabled("environment-246", false);
+    expect(f.networks.get("route-1")?.suspend).not.toHaveBeenCalled();
+    expect(f.networks.get("route-2")?.suspend).toHaveBeenCalledOnce();
+    await f.manager.removeEnvironment("environment-246");
+    expect(f.networks.get("route-2")?.dispose).toHaveBeenCalledOnce();
+    expect(f.manager.getSnapshot().routes.map(({ saved }) => saved.environmentId)).toEqual([
+      "environment-239",
+    ]);
+  });
+
+  it("will not replace a different peer behind a registered environment", async () => {
+    const f = fixture();
+    await expect(
+      f.manager.connect({
+        phoneAid: legacyRoute.phoneAid,
+        hostAid: "different-host.example.org",
+        hostDeviceId: "other-device",
+        routeFor: "environment-239",
+      }),
+    ).rejects.toThrow("Remove the current AUN environment");
+    expect(f.networks).toHaveLength(0);
+  });
+
+  it("uses routeFor to reuse the saved environment route", async () => {
+    const f = fixture();
+    await f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: legacyRoute.hostAid,
+      hostDeviceId: legacyRoute.hostDeviceId,
+      routeFor: "environment-239",
+    });
+
+    expect(f.manager.getSnapshot().routes).toHaveLength(1);
+    expect(f.networks.get("route-1")?.start).toHaveBeenCalledWith(
+      expect.not.objectContaining({ routeFor: "environment-239" }),
+    );
+  });
+
+  it("does not expose a saved loopback route when its listener cannot be restored", async () => {
+    const f = fixture();
+    const origin = "http://127.0.0.1:42815";
+    await expect(f.manager.canUseOrigin(origin)).resolves.toBe(true);
+    f.networks.get("route-1")!.reserve.mockRejectedValueOnce(new Error("Address already in use"));
+    await expect(f.manager.canUseOrigin(origin)).resolves.toBe(false);
+    await expect(f.manager.canUseOrigin("https://another-machine.test")).resolves.toBe(true);
+  });
+
+  it("cleans up only the unpaired scan that was cancelled", async () => {
+    const f = fixture(null);
+    const first = new AbortController();
+    const second = new AbortController();
+    const original = f.networks;
+    await f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: legacyRoute.hostAid,
+      hostDeviceId: legacyRoute.hostDeviceId,
+      signal: first.signal,
+    });
+    first.abort();
+    await f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: "linux-246.example.org",
+      hostDeviceId: "host-246",
+      signal: second.signal,
+    });
+    await f.manager.resetUnpaired(first.signal);
+    expect(original.get("route-1")?.dispose).toHaveBeenCalledOnce();
+    await f.manager.resetUnpaired(second.signal);
+    expect(original.get("route-2")?.dispose).toHaveBeenCalledOnce();
     expect(f.read()).toBeNull();
   });
-});
-
-it("allows a fresh scan to replace an unfinished old AUN setup", async () => {
-  const { environmentId: _environmentId, ...unpaired } = saved;
-  const f = fixture(JSON.stringify(unpaired));
-  await expect(
-    f.manager.connect({
-      ...unpaired,
-      phoneAid: "new-phone.example.org",
-      hostAid: "new-linux.example.org",
-    }),
-  ).resolves.toBe("http://127.0.0.1:42815");
-  expect(JSON.parse(f.read()!)).toMatchObject({
-    phoneAid: "new-phone.example.org",
-    hostAid: "new-linux.example.org",
-  });
-});
-
-it("does not suspend a newer connection when an aborted earlier scan finishes", async () => {
-  const { environmentId: _environmentId, ...unpaired } = saved;
-  const f = fixture(JSON.stringify(unpaired));
-  const started = Promise.withResolvers<void>();
-  const finish = Promise.withResolvers<string>();
-  f.network.start.mockImplementationOnce(() => {
-    started.resolve();
-    return finish.promise;
-  });
-  const abort = new AbortController();
-  const oldConnection = f.manager.connect({ ...unpaired, signal: abort.signal });
-  const rejected = expect(oldConnection).rejects.toThrow("cancelled");
-  await started.promise;
-  abort.abort();
-  await f.manager.connect({ ...unpaired, hostAid: "new-linux.example.org" });
-  finish.resolve("http://127.0.0.1:42815");
-  await rejected;
-  expect(f.network.suspend).not.toHaveBeenCalled();
-  expect(f.manager.getSnapshot()).toMatchObject({
-    status: "ready",
-    saved: { enabled: true, hostAid: "new-linux.example.org" },
-  });
-});
-
-it("only resets the unpaired route owned by the failed scan", async () => {
-  const { environmentId: _environmentId, ...unpaired } = saved;
-  const f = fixture(JSON.stringify(unpaired));
-  const oldScan = new AbortController();
-  const newScan = new AbortController();
-  await f.manager.connect({ ...unpaired, signal: oldScan.signal });
-  oldScan.abort();
-  await f.manager.connect({
-    ...unpaired,
-    hostAid: "new-linux.example.org",
-    signal: newScan.signal,
-  });
-  await f.manager.resetUnpaired(oldScan.signal);
-  expect(f.network.suspend).not.toHaveBeenCalled();
-  expect(JSON.parse(f.read()!)).toMatchObject({ enabled: true, hostAid: "new-linux.example.org" });
-  await f.manager.resetUnpaired(newScan.signal);
-  expect(f.network.suspend).toHaveBeenCalledOnce();
-  expect(f.read()).toBeNull();
 });
