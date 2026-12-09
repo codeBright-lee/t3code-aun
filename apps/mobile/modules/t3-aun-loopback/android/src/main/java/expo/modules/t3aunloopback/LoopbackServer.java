@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class LoopbackServer implements AutoCloseable {
   public static final int MAX_CHUNK_BYTES = 16 * 1024;
-  public static final int MAX_CONNECTIONS = 32;
+  public static final int MAX_CONNECTIONS = 64;
   private static final int MAX_ENCODED_BYTES = ((MAX_CHUNK_BYTES + 2) / 3) * 4;
 
   public interface Listener {
