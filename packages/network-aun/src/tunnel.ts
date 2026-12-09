@@ -1,7 +1,7 @@
 // @effect-diagnostics globalTimers:off -- this platform-neutral transport owns its stream deadlines without an Effect runtime.
 export const MAX_CHUNK_BYTES = 16 * 1024;
 export const WINDOW_BYTES = 256 * 1024;
-export const MAX_STREAMS = 32;
+export const MAX_STREAMS = 64;
 export const STREAM_TIMEOUT_MS = 30_000;
 const MAX_GAP_FRAMES = WINDOW_BYTES / MAX_CHUNK_BYTES;
 const MAX_STREAM_ID_TOMBSTONES = 256;
@@ -71,6 +71,7 @@ type InternalStream = TunnelStream & {
   draining: boolean;
   gapTimer?: ReturnType<typeof setTimeout>;
   ackTimer?: ReturnType<typeof setTimeout>;
+  halfCloseTimer?: ReturnType<typeof setTimeout>;
   resolveReady: () => void;
   rejectReady: (error: Error) => void;
   resolveClosed: (reason?: string) => void;
@@ -258,6 +259,7 @@ export function createTunnel(options: TunnelOptions) {
     clearTimeout(stream.readyTimer);
     clearTimeout(stream.gapTimer);
     clearTimeout(stream.ackTimer);
+    clearTimeout(stream.halfCloseTimer);
     streams.delete(stream.id);
     rememberClosed(`${peerKey(stream.peer)}\0${stream.id}`);
     stream.rejectReady(new Error(reason ?? "Tunnel stream closed"));
@@ -274,6 +276,15 @@ export function createTunnel(options: TunnelOptions) {
           ...(reason ? { reason: reason.slice(0, 256) } : {}),
         }),
       ).catch(report);
+  };
+
+  const updateHalfCloseDeadline = (stream: InternalStream) => {
+    if (stream.state !== "open" || (!stream.inboundEnded && !stream.outbound.ended)) return;
+    clearTimeout(stream.halfCloseTimer);
+    stream.halfCloseTimer = setTimeout(
+      () => terminate(stream, "Tunnel half-close timed out"),
+      STREAM_TIMEOUT_MS,
+    );
   };
 
   const createStream = (peer: Peer, id: string, local: boolean, state: State): InternalStream => {
@@ -337,6 +348,7 @@ export function createTunnel(options: TunnelOptions) {
         }
         if (stream.state !== "open") throw new Error("Tunnel stream is closed");
         const seq = flowState.sendNext++;
+        updateHalfCloseDeadline(stream);
         if (stream.ackTimer === undefined)
           stream.ackTimer = setTimeout(
             () => terminate(stream, "Tunnel acknowledgement timed out"),
@@ -361,6 +373,7 @@ export function createTunnel(options: TunnelOptions) {
         if (stream.state !== "open") throw new Error("Tunnel stream is closed");
         if (stream.outbound.ended) return;
         stream.outbound.ended = true;
+        updateHalfCloseDeadline(stream);
         await transmit(
           stream,
           message(stream, "end", { token: stream.token!, next: stream.outbound.sendNext }),
@@ -456,6 +469,7 @@ export function createTunnel(options: TunnelOptions) {
         !stream.inboundEnded
       ) {
         stream.inboundEnded = true;
+        updateHalfCloseDeadline(stream);
         try {
           await stream.endHandler?.();
         } catch (error) {
@@ -532,6 +546,7 @@ export function createTunnel(options: TunnelOptions) {
           state.receiveQueue.set(frame.seq, data);
           state.receiveBytes += data.length;
         }
+        updateHalfCloseDeadline(stream);
         updateGapDeadline(stream);
         void drain(stream).catch(report);
       }
@@ -545,6 +560,7 @@ export function createTunnel(options: TunnelOptions) {
       }
       if (frame.next <= state.sendAck) return;
       state.sendAck = frame.next;
+      updateHalfCloseDeadline(stream);
       clearTimeout(stream.ackTimer);
       delete stream.ackTimer;
       if (state.sendAck < state.sendNext)

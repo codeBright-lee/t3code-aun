@@ -120,6 +120,63 @@ describe("AUN byte tunnel", () => {
     }
   });
 
+  it.each(["local", "remote"])(
+    "reclaims abandoned %s half-closes before reconnecting",
+    async (side) => {
+      vi.useFakeTimers();
+      const network = pair();
+      const closed = vi.fn();
+      try {
+        const streams = Array.from({ length: MAX_STREAMS }, () => network.left.open(host));
+        await Promise.all(streams.map((stream) => stream.ready));
+        for (const stream of streams) stream.onClose(closed);
+        const closing = side === "local" ? streams : network.opens;
+        await Promise.all(closing.map((stream) => stream.end()));
+        expect(() => network.left.open(host)).toThrow("Too many active tunnel streams");
+
+        await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS);
+        expect(closed).toHaveBeenCalledTimes(MAX_STREAMS);
+        const replacement = network.left.open(host);
+        await replacement.ready;
+      } finally {
+        network.close();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("keeps half-closed streams while reverse bytes progress and leaves open streams alone", async () => {
+    vi.useFakeTimers();
+    const received: number[] = [];
+    const network = pair();
+    const closed = vi.fn();
+    try {
+      const idle = network.left.open(host);
+      const halfClosed = network.left.open(host);
+      idle.onClose(closed);
+      halfClosed.onClose(closed);
+      halfClosed.onData((bytes) => {
+        received.push(bytes[0]!);
+      });
+      await Promise.all([idle.ready, halfClosed.ready]);
+      await halfClosed.end();
+      for (let index = 0; index < 3; index += 1) {
+        await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS - 1);
+        await network.opens[1]!.write(new Uint8Array([index]));
+      }
+      expect(received).toEqual([0, 1, 2]);
+      expect(closed).not.toHaveBeenCalled();
+      await network.opens[1]!.end();
+      expect(closed).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS);
+      expect(closed).toHaveBeenCalledTimes(1);
+      await idle.end();
+    } finally {
+      network.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds a slow stream's window while another stream progresses", async () => {
     const consume = deferred<void>();
     const firstData = deferred<void>();
