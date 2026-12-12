@@ -1,5 +1,9 @@
 import { type AunNetworkSettings, type AunNetworkStatus } from "@t3tools/contracts";
-import { startAunHost, type AunTextMessage } from "@t3tools/network-aun/server";
+import {
+  startAunHost,
+  type AunTextMessage,
+  type AunFriendMessage,
+} from "@t3tools/network-aun/server";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
@@ -45,6 +49,7 @@ export class AunSharing extends Context.Service<
       readonly host: string;
       readonly port: number;
       readonly onMessage?: (message: AunTextMessage) => void | Promise<void>;
+      readonly onFriends?: (message: AunFriendMessage) => void | Promise<void>;
     }) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/network/AunSharing") {}

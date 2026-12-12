@@ -146,7 +146,7 @@ export function createBrowserAunRuntime<T extends Identity>({
                 continue;
               }
               if (
-                message.payload.type === "t3.network.v1" &&
+                ["t3.network.v1", "t3.aun.friends.v1"].includes(String(message.payload.type)) &&
                 route.hostAid === message.from &&
                 route.hostDeviceId === message.sender_device_id
               )
@@ -300,9 +300,12 @@ export function createBrowserAunRuntime<T extends Identity>({
       !nonEmptyString(input.toAid) ||
       !nonEmptyString(input.toDeviceId) ||
       !isObject(input.payload) ||
-      input.payload.type !== "t3.network.v1"
+      !["t3.network.v1", "t3.aun.friends.v1"].includes(String(input.payload.type))
     )
       throw new Error("Invalid AUN network message");
+    const route = session.routes.get(routeId);
+    if (!route || input.toAid !== route.hostAid || input.toDeviceId !== route.hostDeviceId)
+      throw new Error("AUN 消息目标与共享主机不一致");
     if (JSON.stringify(input.payload).length > 131_072)
       throw new Error("AUN SDK payload exceeds the size limit");
     const generation = session.generation;

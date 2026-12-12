@@ -1,3 +1,4 @@
+import type { createAunFriends } from "./friends";
 import {
   createTunnel,
   decodeBase64,
@@ -81,12 +82,14 @@ export function createAunNetwork({
   routeId,
   createId,
   prepare,
+  friends,
 }: {
   native: NativeLoopback;
   client: NetworkClient;
   routeId: string;
   createId?: () => string;
   prepare?: () => Promise<unknown>;
+  friends?: ReturnType<typeof createAunFriends>;
 }) {
   let snapshot: AunNetworkSnapshot = { status: "disabled" };
   let generation = 0;
@@ -94,6 +97,7 @@ export function createAunNetwork({
   let reserving: Promise<string> | undefined;
   let tunnel: ReturnType<typeof createTunnel> | undefined;
   let unsubscribe: (() => void) | undefined;
+  let friendsTimer: ReturnType<typeof setInterval> | undefined;
   let hostPeer: { aid: string; deviceId: string } | undefined;
   const streams = new Map<string, TunnelStream>();
   const opening = new Set<string>();
@@ -106,6 +110,9 @@ export function createAunNetwork({
     void native.close(routeId, id).catch(() => undefined);
   };
   const clearStreams = () => {
+    if (friendsTimer !== undefined) clearInterval(friendsTimer);
+    friendsTimer = undefined;
+    friends?.disconnect(routeId);
     tunnel?.close();
     tunnel = undefined;
     hostPeer = undefined;
@@ -262,6 +269,12 @@ export function createAunNetwork({
         });
         tunnel = activeTunnel;
         unsubscribe = client.onMessage(routeId, (message) => {
+          if (message.fromAid !== config.hostAid || message.fromDeviceId !== config.hostDeviceId)
+            return;
+          if (message.payload.type === "t3.aun.friends.v1") {
+            friends?.receive(routeId, message.payload);
+            return;
+          }
           void activeTunnel
             .receive({ aid: message.fromAid, deviceId: message.fromDeviceId }, message.payload)
             .catch(() => undefined);
@@ -273,6 +286,19 @@ export function createAunNetwork({
           phoneAid: identity.aid,
           phoneDeviceId: identity.deviceId,
         });
+        if (friends) {
+          friends.connect(routeId, config.hostAid, (payload) =>
+            client.send({
+              routeId,
+              toAid: config.hostAid,
+              toDeviceId: config.hostDeviceId,
+              payload,
+            }),
+          );
+          friendsTimer = setInterval(() => {
+            void friends.sync(routeId);
+          }, 15000);
+        }
         return origin;
       } catch (error) {
         if (clientConnected) await client.close(routeId).catch(() => undefined);

@@ -110,31 +110,34 @@ describe("AUN browser SDK adapter", () => {
     });
   });
 
-  it("forwards only verified V2 sender context, independently of payload fields", async () => {
-    const { runtime, handlers, post } = setup();
-    await connectCommand(runtime, 1);
-    post.mockClear();
-    const message = {
-      from: "linux.example.net",
-      sender_device_id: "linux-device",
-      encrypted: true,
-      e2ee: { version: "v2" },
-      payload: { type: "t3.network.v1", from: "forged.example.net" },
-    };
-    const receive = handlers.get("message.received")!;
-    receive({ ...message, encrypted: false });
-    receive({ ...message, e2ee: { version: "v1" } });
-    receive({ ...message, sender_device_id: "" });
-    receive(message);
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith({
-      type: "message",
-      routeId: ROUTE_ID,
-      fromAid: "linux.example.net",
-      fromDeviceId: "linux-device",
-      payload: message.payload,
-    });
-  });
+  it.each(["t3.network.v1", "t3.aun.friends.v1"])(
+    "forwards %s only from the verified V2 sender context",
+    async (type) => {
+      const { runtime, handlers, post } = setup();
+      await connectCommand(runtime, 1);
+      post.mockClear();
+      const message = {
+        from: "linux.example.net",
+        sender_device_id: "linux-device",
+        encrypted: true,
+        e2ee: { version: "v2" },
+        payload: { type, from: "forged.example.net" },
+      };
+      const receive = handlers.get("message.received")!;
+      receive({ ...message, encrypted: false });
+      receive({ ...message, e2ee: { version: "v1" } });
+      receive({ ...message, sender_device_id: "" });
+      receive(message);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledWith({
+        type: "message",
+        routeId: ROUTE_ID,
+        fromAid: "linux.example.net",
+        fromDeviceId: "linux-device",
+        payload: message.payload,
+      });
+    },
+  );
 
   it("requires encrypted volatile delivery to the selected peer device", async () => {
     const { runtime, sdk, post } = setup();

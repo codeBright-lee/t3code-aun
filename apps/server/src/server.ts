@@ -4,6 +4,7 @@ import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay
 import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AunPeerSessions from "./network/AunPeerSessions.ts";
+import * as AunFriendsBridge from "./network/AunFriendsBridge.ts";
 import * as AunSharing from "./network/AunSharing.ts";
 import * as AunReplies from "./network/AunReplies.ts";
 import type { AunTextMessage } from "@t3tools/network-aun/server";
@@ -904,6 +905,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+  Layer.provideMerge(AunFriendsBridge.layer),
   Layer.provideMerge(
     AunEnrollment.layer.pipe(
       Layer.provideMerge(AunSharing.layer),
@@ -1474,6 +1476,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.effectDiscard(
         Effect.gen(function* () {
           const sharing = yield* AunSharing.AunSharing;
+          const friends = yield* AunFriendsBridge.AunFriendsBridge;
           const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
           const projects = yield* ProjectService.ProjectService;
           const settings = yield* ServerSettings.ServerSettingsService;
@@ -1589,6 +1592,10 @@ const layerMakeServer = Layer.unwrap(
               yield* sharing.run({
                 host: loopbackUrlHostForAddress(address).replace(/^\[|\]$/gu, ""),
                 port: address.port,
+                onFriends: (message) =>
+                  runPromise(friends.execute(message.payload, message.isAuthorized)).then(
+                    message.reply,
+                  ),
                 onMessage: (message) => {
                   if (Queue.offerUnsafe(messages, message)) return;
                   return runPromise(

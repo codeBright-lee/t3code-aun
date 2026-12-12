@@ -4,10 +4,13 @@ import * as ExpoCrypto from "expo-crypto";
 import { toBase64url } from "@exodus/bytes/base64.js";
 import { getAunLoopbackModule } from "@t3tools/mobile-aun-loopback";
 
+import { createAunFriends } from "./friends";
 import { createAunNetwork } from "./network";
 import { createAunRouteManager } from "./route-manager";
 import { mobileAunClient } from "./sdk-bridge";
 import { createPhoneIdentityStore } from "./identity";
+
+export const aunFriends = createAunFriends();
 
 const AUN_ROUTE_KEY = "t3code.aun-network-route.v1";
 
@@ -35,6 +38,7 @@ export const aunRoutes = createAunRouteManager({
       client: mobileAunClient,
       routeId,
       prepare,
+      friends: aunFriends,
       createId: () => toBase64url(ExpoCrypto.getRandomBytes(32)),
     });
   },

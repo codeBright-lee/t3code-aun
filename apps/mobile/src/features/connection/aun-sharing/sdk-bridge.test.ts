@@ -123,31 +123,34 @@ describe("AUN Android SDK bridge", () => {
     client.detach();
   });
 
-  it("delivers only validated network messages and removes unsubscribed consumers", () => {
-    const client = createMobileAunClient();
-    const consume = vi.fn();
-    const remove = client.onMessage(routeId, consume);
-    client.attach(() => {});
-    const message = {
-      type: "message",
-      routeId,
-      fromAid: "linux.example.net",
-      fromDeviceId: "linux-device",
-      payload: { type: "t3.network.v1", stream: "one" },
-    };
-    client.receive(JSON.stringify({ ...message, fromDeviceId: "" }));
-    client.receive(JSON.stringify(message));
-    expect(consume).toHaveBeenCalledTimes(1);
-    expect(consume).toHaveBeenCalledWith({
-      fromAid: "linux.example.net",
-      fromDeviceId: "linux-device",
-      payload: message.payload,
-    });
-    remove();
-    client.receive(JSON.stringify(message));
-    expect(consume).toHaveBeenCalledTimes(1);
-    client.detach();
-  });
+  it.each(["t3.network.v1", "t3.aun.friends.v1"])(
+    "delivers validated %s messages and removes unsubscribed consumers",
+    (type) => {
+      const client = createMobileAunClient();
+      const consume = vi.fn();
+      const remove = client.onMessage(routeId, consume);
+      client.attach(() => {});
+      const message = {
+        type: "message",
+        routeId,
+        fromAid: "linux.example.net",
+        fromDeviceId: "linux-device",
+        payload: { type, stream: "one" },
+      };
+      client.receive(JSON.stringify({ ...message, fromDeviceId: "" }));
+      client.receive(JSON.stringify(message));
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(consume).toHaveBeenCalledWith({
+        fromAid: "linux.example.net",
+        fromDeviceId: "linux-device",
+        payload: message.payload,
+      });
+      remove();
+      client.receive(JSON.stringify(message));
+      expect(consume).toHaveBeenCalledTimes(1);
+      client.detach();
+    },
+  );
 
   it.each([
     "not-json",

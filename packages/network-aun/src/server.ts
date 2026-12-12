@@ -3,6 +3,11 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
+import {
+  isAunFriendCommand,
+  type AunFriendCommand,
+  type AunFriendResponse,
+} from "@t3tools/contracts";
 import { createOwnerEnrollment, type OwnerPairing } from "./enrollment.ts";
 import { createTunnel, MAX_CHUNK_BYTES, type Peer, type TunnelStream } from "./tunnel.ts";
 
@@ -24,6 +29,12 @@ export type AunTextMessage = {
   readonly text: string;
   readonly reply: (text: string) => Promise<void>;
 };
+export type AunFriendMessage = {
+  readonly peerAid: string;
+  readonly payload: AunFriendCommand;
+  readonly isAuthorized: () => boolean;
+  readonly reply: (response: AunFriendResponse) => Promise<void>;
+};
 type HostOptions = {
   readonly aid: string;
   readonly aunPath: string;
@@ -32,6 +43,7 @@ type HostOptions = {
   readonly port: number;
   readonly allowedPeers: ReadonlyArray<string>;
   readonly onMessage?: (message: AunTextMessage) => void | Promise<void>;
+  readonly onFriends?: (message: AunFriendMessage) => void | Promise<void>;
   readonly signal?: AbortSignal;
   readonly onStatus?: (status: HostStatus) => void;
   readonly onAuthorizePeer?: (aid: string) => Promise<void>;
@@ -284,6 +296,39 @@ export async function startAunHost(options: HostOptions) {
         if (!allowed.has(message.from)) return;
         const payload = message.payload;
         if (message.to !== undefined && message.to !== options.aid) return;
+        if (object(payload) && payload.type === "t3.aun.friends.v1") {
+          if (!encrypted || !isAunFriendCommand(payload) || !options.onFriends) return;
+          return Promise.resolve(
+            options.onFriends({
+              peerAid: peer.aid,
+              payload,
+              isAuthorized: () => !closed && connected && allowed.has(peer.aid),
+              reply: async (response) => {
+                current();
+                if (!connected || !allowed.has(peer.aid))
+                  throw new Error("好友共享连接已断开或撤销");
+                const result = await client!.call(
+                  "message.send",
+                  {
+                    to: peer.aid,
+                    device_id: peer.deviceId,
+                    payload:
+                      response.kind === "snapshot"
+                        ? { ...response, requests: [...response.requests] }
+                        : response,
+                    encrypt: true,
+                    ttl: 30,
+                    need_render: false,
+                  },
+                  { p2pRoute: "gateway" },
+                );
+                current();
+                if (!object(result) || result.storage !== "volatile")
+                  throw new Error("好友共享响应未确认送达");
+              },
+            }),
+          ).catch(() => undefined);
+        }
         if (object(payload) && payload.role === "reply") return;
         if (
           object(payload) &&

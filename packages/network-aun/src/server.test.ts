@@ -1,7 +1,7 @@
 import * as NodeNet from "node:net";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createTunnel, type TunnelFrame } from "./tunnel.ts";
-import { startAunHost } from "./server.ts";
+import { startAunHost, type AunFriendMessage } from "./server.ts";
 
 const sdk = vi.hoisted(() => ({
   handlers: new Map<string, (value: unknown) => void | Promise<void>>(),
@@ -399,6 +399,67 @@ it("registers a new Linux agent as its own owner and verifies consensus before r
   try {
     expect(sdk.register).toHaveBeenCalledWith(options.aid, { type: "agent", owner: options.aid });
     expect(sdk.bind).toHaveBeenCalledWith(options.aid);
+  } finally {
+    await host.close();
+  }
+});
+
+it("keeps friend commands inside the authorized encrypted AUN route and rechecks revocation", async () => {
+  sdk.handlers.clear();
+  sdk.send.mockReset();
+  sdk.send.mockResolvedValue({ storage: "volatile" });
+  const onFriends = vi.fn<(message: AunFriendMessage) => void>(),
+    onMessage = vi.fn();
+  const host = await startAunHost({ ...options, port: 54321, onFriends, onMessage });
+  try {
+    const receive = sdk.handlers.get("message.received")!;
+    const valid = {
+      from: phone.aid,
+      to: linux.aid,
+      sender_device_id: phone.deviceId,
+      encrypted: true,
+      e2ee: { version: "v2" },
+      payload: { type: "t3.aun.friends.v1", v: 1, kind: "sync", id: "sync-1" },
+    };
+    await receive({ ...valid, encrypted: false });
+    await receive({ ...valid, from: "other.example.org" });
+    await receive({ ...valid, to: "other.example.org" });
+    expect(onFriends).not.toHaveBeenCalled();
+    await receive(valid);
+    expect(onFriends).toHaveBeenCalledOnce();
+    expect(onMessage).not.toHaveBeenCalled();
+    const message = onFriends.mock.calls[0]![0];
+    expect(message.isAuthorized()).toBe(true);
+    await message.reply({
+      type: "t3.aun.friends.v1",
+      v: 1,
+      kind: "snapshot",
+      id: "sync-1",
+      requests: [],
+    });
+    expect(sdk.send).toHaveBeenLastCalledWith(
+      "message.send",
+      expect.objectContaining({
+        to: phone.aid,
+        device_id: phone.deviceId,
+        encrypt: true,
+        ttl: 30,
+        need_render: false,
+      }),
+      { p2pRoute: "gateway" },
+    );
+    host.setAllowedPeers([]);
+    expect(message.isAuthorized()).toBe(false);
+    await expect(
+      message.reply({
+        type: "t3.aun.friends.v1",
+        v: 1,
+        kind: "snapshot",
+        id: "sync-1",
+        requests: [],
+      }),
+    ).rejects.toThrow();
+    expect(sdk.send).toHaveBeenCalledTimes(1);
   } finally {
     await host.close();
   }

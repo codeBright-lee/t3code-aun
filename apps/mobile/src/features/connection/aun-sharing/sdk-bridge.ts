@@ -79,7 +79,7 @@ export function parseAunHostMessage(value: string): HostMessage | null {
     !nonEmptyString(parsed.fromAid) ||
     !nonEmptyString(parsed.fromDeviceId) ||
     !isObject(parsed.payload) ||
-    parsed.payload.type !== "t3.network.v1"
+    !["t3.network.v1", "t3.aun.friends.v1"].includes(String(parsed.payload.type))
   )
     return null;
   return {
@@ -319,7 +319,7 @@ export function createMobileAunClient() {
       if (
         !nonEmptyString(toAid) ||
         !isObject(payload) ||
-        payload.type !== "t3.network.v1" ||
+        !["t3.network.v1", "t3.aun.friends.v1"].includes(String(payload.type)) ||
         !nonEmptyString(toDeviceId)
       )
         throw new Error("Invalid AUN network message");

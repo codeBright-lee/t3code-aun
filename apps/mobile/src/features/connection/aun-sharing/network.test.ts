@@ -7,6 +7,7 @@ import {
 } from "@t3tools/network-aun/mobile";
 
 import { createAunNetwork, type AunSocketEvent, type NetworkClient } from "./network";
+import { createAunFriends } from "./friends";
 import { createAunRouteManager } from "./route-manager";
 
 const phone = { aid: "phone.example.org", deviceId: "phone-device" };
@@ -22,7 +23,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStream) => void) {
+function fixture(
+  prepare?: () => Promise<unknown>,
+  onOpen?: (stream: TunnelStream) => void,
+  friends?: ReturnType<typeof createAunFriends>,
+) {
   let socketEvent: (event: AunSocketEvent) => void = () => {};
   let incoming: Parameters<NetworkClient["onMessage"]>[1] = () => {};
   const opened = deferred<TunnelStream>();
@@ -75,6 +80,7 @@ function fixture(prepare?: () => Promise<unknown>, onOpen?: (stream: TunnelStrea
     client,
     routeId,
     prepare,
+    friends,
     createId: () => `mobile-stream-${String(++nextId).padStart(32, "0")}`,
   });
   return {
@@ -446,4 +452,40 @@ describe("Android AUN network adapter", () => {
       await f.close();
     }
   });
+});
+
+it("syncs friends only through the connected shared host and clears them on disconnect", async () => {
+  const friends = createAunFriends(() => 1);
+  const f = fixture(undefined, undefined, friends);
+  try {
+    await f.network.start(config);
+    const command = f.sent[0] as unknown as Record<string, unknown>;
+    expect(command).toMatchObject({ type: "t3.aun.friends.v1", kind: "sync" });
+    const request = {
+      aid: "qwen.example.org",
+      label: "千问",
+      ownerAid: host.aid,
+      requestId: "invite-1",
+      peerAid: "guest.example.org",
+      revision: "rev-1",
+      introduction: "请添加好友",
+      createdAt: 1,
+      expiresAt: 1000,
+    };
+    const reply = {
+      type: "t3.aun.friends.v1",
+      v: 1,
+      kind: "snapshot",
+      id: command.id,
+      requests: [request],
+    };
+    f.receive(host.aid, "another-device", reply);
+    expect(friends.getSnapshot()[0]?.requests).toEqual([]);
+    f.receive(host.aid, host.deviceId, reply);
+    expect(friends.getSnapshot()[0]?.requests).toEqual([request]);
+    await f.network.dispose();
+    expect(friends.getSnapshot()).toEqual([]);
+  } finally {
+    await f.close();
+  }
 });
