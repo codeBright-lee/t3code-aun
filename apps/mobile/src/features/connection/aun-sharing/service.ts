@@ -21,7 +21,7 @@ export const phoneIdentities = createPhoneIdentityStore({
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     }),
   createId: () =>
-    [...ExpoCrypto.getRandomBytes(16)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+    [...ExpoCrypto.getRandomBytes(6)].map((byte) => (byte % 36).toString(36)).join(""),
 });
 
 export const aunRoutes = createAunRouteManager({

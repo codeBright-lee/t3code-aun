@@ -1,5 +1,6 @@
 const DEVICE_IDENTITY = "__device__";
-const isPhoneAid = (value: string) => /^t3-android-[a-f0-9]{32}\.agentid\.cn$/u.test(value);
+const isPhoneAid = (value: string) =>
+  /^(?:t3a-[a-z0-9]{6}|t3-android-[a-f0-9]{32})\.agentid\.cn$/u.test(value);
 
 export function createPhoneIdentityStore(storage: {
   read: (owner: string) => Promise<string | null>;
@@ -23,8 +24,8 @@ export function createPhoneIdentityStore(storage: {
           return { aid: legacy, existing: true };
         }
         const id = storage.createId();
-        if (!/^[a-f0-9]{32}$/u.test(id)) throw new Error("Invalid AUN identity randomness");
-        const aid = `t3-android-${id}.agentid.cn`;
+        if (!/^[a-z0-9]{6}$/u.test(id)) throw new Error("AUN 身份随机值无效");
+        const aid = `t3a-${id}.agentid.cn`;
         await storage.write(legacyOwner, aid);
         await storage.write(DEVICE_IDENTITY, aid);
         return { aid, existing: false };

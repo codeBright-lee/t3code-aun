@@ -19,6 +19,12 @@ async function loadConfig(variant: string | undefined) {
   return (await import("./app.config.ts")).default;
 }
 
+it("手机修复包使用递增的可见版本和 Android 版本号", async () => {
+  const config = await loadConfig("production");
+  expect(config.version).toBe("2.4.9");
+  expect(config.android?.versionCode).toBe(10);
+});
+
 it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, or production.",

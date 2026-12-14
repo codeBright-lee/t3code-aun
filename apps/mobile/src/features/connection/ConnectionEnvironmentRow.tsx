@@ -65,6 +65,7 @@ export function ConnectionEnvironmentRow(props: {
   const m = useMessages();
   const [label, setLabel] = useState(props.environment.environmentLabel);
   const [url, setUrl] = useState(props.environment.displayUrl);
+  const displayLabel = props.environment.displayLabel ?? props.environment.environmentLabel;
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(props.environment.environmentId),
   );
@@ -82,7 +83,7 @@ export function ConnectionEnvironmentRow(props: {
   const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
   const hasConnectionFailure = enabled && props.environment.connectionError !== null;
   const freeze = enabled
-    ? hostFreezeNotice(props.environment.environmentLabel, serverConfig?.lastEventLoopStall, m)
+    ? hostFreezeNotice(displayLabel, serverConfig?.lastEventLoopStall, m)
     : null;
   const isRetrying =
     enabled &&
@@ -107,10 +108,10 @@ export function ConnectionEnvironmentRow(props: {
   };
 
   const toggleLabel = props.opensDetails
-    ? gt`Manage ${{ environment: props.environment.environmentLabel }}`
+    ? gt`Manage ${{ environment: displayLabel }}`
     : props.expanded
-      ? gt`Collapse details for ${{ environment: props.environment.environmentLabel }}`
-      : gt`Expand details for ${{ environment: props.environment.environmentLabel }}`;
+      ? gt`Collapse details for ${{ environment: displayLabel }}`
+      : gt`Expand details for ${{ environment: displayLabel }}`;
 
   return (
     <View className="bg-grouped-card">
@@ -136,12 +137,13 @@ export function ConnectionEnvironmentRow(props: {
               className="min-w-0 flex-shrink text-base font-t3-bold leading-snug text-foreground"
               numberOfLines={1}
             >
-              {props.environment.environmentLabel}
+              {displayLabel}
             </Text>
           </View>
-          {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
+          {!props.environment.isRelayManaged &&
+          (props.environment.secondaryLabel || props.environment.displayUrl.trim()) ? (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {props.environment.displayUrl}
+              {props.environment.secondaryLabel ?? props.environment.displayUrl}
             </Text>
           ) : null}
           {diagnosis ? (
@@ -183,7 +185,7 @@ export function ConnectionEnvironmentRow(props: {
         </Pressable>
 
         <ThemedSwitch
-          accessibilityLabel={gt`Enable ${{ environment: props.environment.environmentLabel }}`}
+          accessibilityLabel={gt`Enable ${{ environment: displayLabel }}`}
           style={{ alignSelf: "center" }}
           disabled={unsupported && !canRetry}
           onValueChange={(next) => props.onSetEnabled(props.environment.environmentId, next)}

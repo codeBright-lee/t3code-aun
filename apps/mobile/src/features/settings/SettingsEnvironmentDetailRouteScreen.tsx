@@ -207,7 +207,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   }
 
   return (
-    <SettingsScreen title={environment?.environmentLabel ?? gt`Environment`}>
+    <SettingsScreen
+      title={environment?.displayLabel ?? environment?.environmentLabel ?? gt`Environment`}
+    >
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"

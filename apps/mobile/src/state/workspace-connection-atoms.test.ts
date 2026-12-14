@@ -13,6 +13,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
 import { projectWorkspaceState } from "./workspaceModel";
 import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@t3tools/client-runtime/state/presentation";
+import type { AunRouteSnapshot } from "../features/connection/aun-sharing/route-manager";
 
 const ID = EnvironmentId.make("environment-1");
 function presentation(): EnvironmentPresentation {
@@ -49,6 +50,70 @@ function harness() {
 }
 
 describe("workspace connection subscriptions", () => {
+  it.each(["Mac", "127.0.0.1"])("在共享宿主变更后更新标题 %s，并保留回环连接地址", (label) => {
+    const original = presentation();
+    const source = Atom.make<EnvironmentPresentation | null>({
+      ...original,
+      entry: {
+        ...original.entry,
+        target: new PrimaryConnectionTarget({
+          environmentId: ID,
+          label,
+          httpBaseUrl: "http://127.0.0.1:41001",
+          wsBaseUrl: "ws://127.0.0.1:41001",
+        }),
+      },
+    });
+    const routeSnapshot = Atom.make<AunRouteSnapshot>({ loaded: false, routes: [] });
+    const atoms = createWorkspaceConnectionAtoms({
+      catalogValueAtom: Atom.make<EnvironmentCatalogState>({
+        isReady: true,
+        entries: new Map([[ID, original.entry]]),
+      }),
+      networkStatusValueAtom: Atom.make<NetworkStatus>("online"),
+      presentationAtom: () => source,
+      aunRouteSnapshotAtom: routeSnapshot,
+    });
+    const registry = AtomRegistry.make();
+    const stop = registry.mount(atoms.environmentsAtom);
+    try {
+      expect(registry.get(atoms.environmentsAtom)[0]).toMatchObject({
+        displayUrl: "http://127.0.0.1:41001",
+      });
+      registry.set(routeSnapshot, {
+        loaded: true,
+        routes: [
+          {
+            status: "disabled",
+            saved: {
+              routeId: "route-mac",
+              phoneAid: "t3a-abc123.agentid.cn",
+              hostAid: "mac-a.agentid.cn",
+              hostDeviceId: "mac-a",
+              environmentId: ID,
+              port: 41001,
+              enabled: true,
+            },
+          },
+        ],
+      });
+      expect(registry.get(atoms.environmentsAtom)[0]).toMatchObject({
+        displayLabel: label === "Mac" ? "Mac" : "mac-a.agentid.cn",
+        secondaryLabel: "mac-a.agentid.cn",
+        displayUrl: "http://127.0.0.1:41001",
+      });
+      expect(registry.get(source)?.entry.target).toMatchObject({
+        httpBaseUrl: "http://127.0.0.1:41001",
+        wsBaseUrl: "ws://127.0.0.1:41001",
+      });
+      registry.set(routeSnapshot, { loaded: true, routes: [] });
+      expect(registry.get(atoms.environmentsAtom)[0]).not.toHaveProperty("secondaryLabel");
+    } finally {
+      stop();
+      registry.dispose();
+    }
+  });
+
   it("keeps connection consumers stable across shell and provider updates", () => {
     const h = harness();
     const shell = Atom.make<EnvironmentShellSummary>({

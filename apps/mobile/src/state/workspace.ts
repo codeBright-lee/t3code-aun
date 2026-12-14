@@ -6,11 +6,13 @@ import { isEnvironmentShellPending, projectWorkspaceState } from "./workspaceMod
 import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "./presentation";
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
+import { aunRouteSnapshotAtom } from "./aun-routes";
 
 export const workspaceConnections = createWorkspaceConnectionAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   networkStatusValueAtom: environmentCatalog.networkStatusValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
+  aunRouteSnapshotAtom,
 });
 
 // A disconnected environment's retries also leave its shell synchronizing.

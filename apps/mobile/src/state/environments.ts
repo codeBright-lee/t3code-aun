@@ -8,24 +8,34 @@ import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/compo
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 
 import { environmentCatalog } from "../connection/catalog";
+import {
+  aunEnvironmentDisplayLabel,
+  aunHostAidForEnvironment,
+} from "../features/connection/aun-sharing/environment-display";
 import { environmentPresentations } from "./presentation";
+import { aunRouteSnapshotAtom } from "./aun-routes";
 
 export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly displayUrl: string | null;
+  readonly secondaryLabel?: string;
   readonly relayManaged: boolean;
 }
 
 export function projectEnvironmentPresentation(
   environmentId: EnvironmentId,
   presentation: BaseEnvironmentPresentation,
+  routes: Parameters<typeof aunHostAidForEnvironment>[0] = [],
 ): EnvironmentPresentation {
+  const displayUrl = connectionCatalogDisplayUrl(presentation.entry);
+  const secondaryLabel = aunHostAidForEnvironment(routes, environmentId, displayUrl);
   return {
     ...presentation,
     environmentId,
-    label: presentation.entry.target.label,
-    displayUrl: connectionCatalogDisplayUrl(presentation.entry),
+    label: aunEnvironmentDisplayLabel(presentation.entry.target.label, secondaryLabel),
+    displayUrl,
+    ...(secondaryLabel === undefined ? {} : { secondaryLabel }),
     relayManaged: hasRelayRoute(presentation.entry),
   };
 }
@@ -34,9 +44,10 @@ export function useEnvironments() {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const networkStatus = useAtomValue(environmentCatalog.networkStatusValueAtom);
   const presentationById = useAtomValue(environmentPresentations.presentationsAtom);
+  const routes = useAtomValue(aunRouteSnapshotAtom);
 
   const environments = [...presentationById.entries()].map(([environmentId, presentation]) =>
-    projectEnvironmentPresentation(environmentId, presentation),
+    projectEnvironmentPresentation(environmentId, presentation, routes.routes),
   );
 
   return {

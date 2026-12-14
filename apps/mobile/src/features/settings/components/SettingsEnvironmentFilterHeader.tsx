@@ -48,7 +48,7 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
             id: `environment:${entry.environmentId}`,
             title: entry.label,
             icon: ENVIRONMENT_MACHINE_SYMBOLS[resolveEnvironmentMachineKind(entry.serverConfig)],
-            subtitle: entry.displayUrl ?? undefined,
+            subtitle: entry.secondaryLabel ?? entry.displayUrl ?? undefined,
             selected: selectedIds === null || selectedIds.has(entry.environmentId),
             onPress: () => toggleEnvironment(entry.environmentId),
           })),

@@ -16,6 +16,8 @@ export interface ConnectedEnvironmentSummary {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly displayUrl: string;
+  readonly secondaryLabel?: string;
+  readonly displayLabel?: string;
   readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
