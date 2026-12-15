@@ -19,13 +19,15 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
+import { use, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { AunFriendNotifications } from "../connection/aun-sharing/AunFriendNotifications";
+import { aunFriends } from "../connection/aun-sharing/service";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -172,6 +174,9 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const gt = useGT();
   const m = useMessages();
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const friendRoutes = useSyncExternalStore(aunFriends.subscribe, aunFriends.getSnapshot);
+  const friendRequestCount = friendRoutes.reduce((sum, route) => sum + route.requests.length, 0);
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -183,8 +188,22 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
+  const connections: readonly SettingsListRow[] =
+    Platform.OS === "android"
+      ? [
+          ...props.connections,
+          {
+            id: "AunFriends",
+            icon: "person.crop.circle",
+            label: gt`好友与申请`,
+            value: friendRequestCount > 0 ? `${friendRequestCount}` : undefined,
+            valuePosition: "trailing",
+            onPress: () => setFriendsOpen(true),
+          },
+        ]
+      : props.connections;
   const sections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
+    [{ rows: overflowRows }, { title: gt`Connections`, rows: connections }, ...indexSections],
     query,
     m,
   );
@@ -222,6 +241,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
           />
         )}
       </ScrollView>
+      {friendsOpen ? <AunFriendNotifications onClose={() => setFriendsOpen(false)} /> : null}
     </View>
   );
 }
