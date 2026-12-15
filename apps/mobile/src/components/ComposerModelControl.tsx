@@ -42,7 +42,9 @@ export function ComposerModelControl(props: {
       ).label
     : "";
   const badge = props.modelOption?.providerBadge;
-  const aggregate = props.selection?.instanceId === "bridge_all";
+  const aggregate =
+    props.selection?.instanceId === "bridge_all" &&
+    (!props.modelOption || props.modelOption.selection.instanceId === "bridge_all");
   const label = aggregate
     ? gt`多个 Agent`
     : (props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`);

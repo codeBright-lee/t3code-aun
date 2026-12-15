@@ -1,3 +1,4 @@
+import { readBridgeAgentCatalog } from "./bridge-agent-selection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -309,6 +310,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     text: draftMessage,
     attachments: draftAttachments,
     context: draftContext,
+    bridgePeerAids,
   } = useComposerDraft(composerDraftKey);
   const queuedEdit = props.queuedEdit ?? null;
   const queuedEditAttachments =
@@ -642,6 +644,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.instanceId === currentModelSelection.instanceId &&
         option.selection.model === currentModelSelection.model,
     ) ?? null;
+  const singleDesktopAgent =
+    currentModelSelection.instanceId === "bridge_all" && bridgePeerAids?.length === 1
+      ? readBridgeAgentCatalog(props.serverConfig?.settings)?.agents.find(
+          (agent) => agent.aid === bridgePeerAids[0],
+        )
+      : undefined;
+  const displayedModelOption = singleDesktopAgent
+    ? (modelOptions.find(
+        (option) => option.selection.instanceId === singleDesktopAgent.instanceId,
+      ) ?? currentModelOption)
+    : currentModelOption;
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -718,7 +731,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
-        modelOption={currentModelOption}
+        modelOption={displayedModelOption}
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
