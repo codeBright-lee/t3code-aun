@@ -52,6 +52,30 @@ function fixture(initial: string | null = JSON.stringify(legacyRoute)) {
 }
 
 describe("Android AUN peer routes", () => {
+  it("订阅者在通知中重新订阅时，每次状态变化只通知一次", async () => {
+    const { manager } = fixture(null);
+    let notifications = 0;
+    let unsubscribe: () => void;
+    const subscriber = () => {
+      notifications += 1;
+      if (notifications < 3) {
+        unsubscribe();
+        unsubscribe = manager.subscribe(subscriber);
+      }
+    };
+    unsubscribe = manager.subscribe(subscriber);
+    try {
+      await manager.load();
+      expect(notifications).toBe(1);
+      expect(manager.getSnapshot().loaded).toBe(true);
+      manager.reportError(new Error("连接中断"));
+      expect(notifications).toBe(2);
+      expect(manager.getSnapshot().error).toBe("连接中断");
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("migrates a saved route and adds another peer for the same phone AID", async () => {
     const f = fixture();
     await f.manager.load();

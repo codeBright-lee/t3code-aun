@@ -80,7 +80,9 @@ export function createAunRouteManager(dependencies: {
       })),
       ...(error === undefined ? {} : { error }),
     };
-    for (const subscriber of subscribers) subscriber();
+    // 订阅者可能在通知时取消再订阅；固定本轮列表，避免遍历重复访问新订阅。
+    const currentSubscribers = [...subscribers];
+    for (const subscriber of currentSubscribers) subscriber();
   };
   const getNetwork = (routeId: string, phoneAid: string) => {
     let network = networks.get(routeId);
