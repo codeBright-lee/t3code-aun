@@ -88,6 +88,7 @@ describe("共享桌面多 Agent", () => {
     expect(bridgeAgentSelectionBadge(catalog, [peers[0]!])).toBe("多");
     expect(bridgeAgentSelectionBadge(catalog, peers.toReversed())).toBe("全");
     expect(bridgeAgentSelectionBadge(catalog, [peers[0]!, peers[0]!])).toBe("多");
+    expect(bridgeAgentSelectionBadge(catalog, [...peers, peers[0]!])).toBe("多");
     expect(bridgeAgentSelectionBadge(catalog, undefined)).toBe("多");
     expect(bridgeAgentSelectionBadge(catalog, [peers[0]!, "unknown.agentid.cn"])).toBe("多");
     const threeAgentCatalog = {

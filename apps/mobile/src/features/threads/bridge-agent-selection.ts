@@ -15,7 +15,8 @@ export function bridgeAgentSelectionBadge(
   aids: ReadonlyArray<string> | undefined,
 ): "多" | "全" {
   const selected = new Set(aids);
-  return selected.size === catalog.agents.length &&
+  return aids?.length === catalog.agents.length &&
+    selected.size === catalog.agents.length &&
     catalog.agents.every((agent) => selected.has(agent.aid))
     ? "全"
     : "多";
