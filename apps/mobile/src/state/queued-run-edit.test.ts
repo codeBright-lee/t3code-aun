@@ -37,6 +37,7 @@ import {
   getComposerDraftSnapshot,
   setComposerDraftText,
   waitForComposerDraftsLoaded,
+  updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn() }));
@@ -162,6 +163,48 @@ describe("resolveQueuedEditPayload", () => {
 });
 
 describe("beginQueuedRunEdit", () => {
+  it("聚合消息编辑隐藏定向头，未修改时开始执行不会回填草稿", () => {
+    const threadKey = "env:bridge-untouched";
+    const original = {
+      ...edit([]),
+      originalText: "/to doubao246.agentid.cn\n正文",
+      modelSelection: { instanceId: ProviderInstanceId.make("bridge_all"), model: "default" },
+    };
+    const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>([
+      { id: original.runId, status: "queued" },
+    ]);
+    beginQueuedRunEdit(threadKey, original, runs);
+    const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, original.runId));
+    expect(draft.text).toBe("正文");
+    expect(draft.bridgePeerAids).toEqual(["doubao246.agentid.cn"]);
+    appAtomRegistry.set(runs, [{ id: original.runId, status: "running" }]);
+    expect(getComposerDraftSnapshot(threadKey).text).toBe("");
+    expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]).toBeUndefined();
+  });
+
+  it("只修改排队消息的 Agent 时，恢复正文和新目标", async () => {
+    await waitForComposerDraftsLoaded();
+    const threadKey = "env:bridge-changed";
+    const original = {
+      ...edit([]),
+      originalText: "/to doubao246.agentid.cn\n正文",
+      modelSelection: { instanceId: ProviderInstanceId.make("bridge_all"), model: "default" },
+    };
+    const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>([
+      { id: original.runId, status: "queued" },
+    ]);
+    beginQueuedRunEdit(threadKey, original, runs);
+    updateComposerDraftSettings(queuedEditDraftKey(threadKey, original.runId), {
+      bridgePeerAids: ["qw246.agentid.cn"],
+    });
+    appAtomRegistry.set(runs, [{ id: original.runId, status: "running" }]);
+    await flushComposerDrafts();
+    expect(getComposerDraftSnapshot(threadKey)).toMatchObject({
+      text: "正文",
+      bridgePeerAids: ["qw246.agentid.cn"],
+    });
+  });
+
   it.each(["", "Ultrathink:\n"])(
     "opens attachment-only edits without the placeholder and treats them as untouched (%j)",
     (prefix) => {

@@ -1,3 +1,5 @@
+import { BridgeAgentPicker } from "./BridgeAgentPicker";
+import { readBridgeAgentCatalog, selectedBridgeAgentAids } from "./bridge-agent-selection";
 import {
   getPromptControlledTraits,
   getTraitSelectChange,
@@ -90,7 +92,10 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "../../state/use-composer-drafts";
-import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import {
+  useSelectedThreadProjection,
+  useQuietThreadStructure,
+} from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { selectThreadModel } from "../../state/thread-model-selection";
 import { useThreadSelection } from "../../state/use-thread-selection";
@@ -290,6 +295,8 @@ type ThreadSettingsSubmenuPage =
   | { readonly kind: "runtime" };
 
 type ThreadSettingsSessionProps = {
+  readonly draftKey?: string | null;
+  readonly previousBridgePrompt?: string;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -1565,6 +1572,46 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
 export function ThreadSettingsPickerScreen(
   props: ThreadSettingsSessionProps & { readonly onClose: () => void },
 ) {
+  const [showOtherSettings, setShowOtherSettings] = useState(false);
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const settings = props.environmentId ? configs.get(props.environmentId)?.settings : undefined;
+  const catalog = readBridgeAgentCatalog(settings);
+  const draftSettings = useComposerDraftSettings(props.draftKey ?? null);
+  const models = props.providerGroups.flatMap((group) => group.models);
+  const groupOption = catalog
+    ? models.find(
+        (option) =>
+          option.selection.instanceId === catalog.instanceId &&
+          !option.isUnavailable &&
+          !option.isHidden,
+      )
+    : undefined;
+  if (
+    !showOtherSettings &&
+    catalog &&
+    groupOption &&
+    props.draftKey &&
+    (!props.lockedProviderInstanceId || props.lockedProviderInstanceId === catalog.instanceId)
+  ) {
+    return (
+      <BridgeAgentPicker
+        catalog={catalog}
+        selectedAids={selectedBridgeAgentAids(
+          catalog,
+          props.selectedModel,
+          draftSettings.bridgePeerAids,
+          props.previousBridgePrompt,
+        )}
+        onClose={props.onClose}
+        onOtherSettings={() => setShowOtherSettings(true)}
+        onConfirm={(aids) => {
+          updateComposerDraftSettings(props.draftKey!, { bridgePeerAids: aids });
+          props.onSelectModel(groupOption);
+          props.onClose();
+        }}
+      />
+    );
+  }
   return (
     <ThreadSettingsSessionProvider {...props}>
       <ThreadSettingsPickerNavigator onClose={props.onClose} />
@@ -1584,6 +1631,7 @@ export function ExistingThreadSettingsRouteScreen({
   const structure = useQuietThreadStructure(selectedThreadDetailRef);
   const reportedModelSelection = useThreadReportedModelSelection(selectedThreadDetailRef);
   const threadKey = scopedThreadKey(route.params.environmentId, route.params.threadId);
+  const projection = useSelectedThreadProjection();
   const queuedRunEdit = useQueuedRunEdit(threadKey);
   // A queued edit can end while the sheet is open; the prompt then belongs to the thread's draft.
   const draftKey = activeComposerDraftKey(threadKey, route.params.draftKey, queuedRunEdit);
@@ -1623,6 +1671,10 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
+      draftKey={draftKey}
+      previousBridgePrompt={
+        projection?.projection.messages.findLast((message) => message.role === "user")?.text
+      }
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
@@ -1668,6 +1720,7 @@ export function NewTaskThreadSettingsRouteScreen() {
 
   return (
     <ThreadSettingsPickerScreen
+      draftKey={flow.draftKey}
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}

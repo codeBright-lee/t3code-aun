@@ -2468,6 +2468,35 @@ describe("mobile composer drafts", () => {
     });
   });
 
+  it("发送后只剩 Agent 选择时仍持久保留，并能恢复", () => {
+    const draftKey = "env:bridge-selection";
+    const bridgePeerAids = ["doubao246.agentid.cn"];
+    const draft = { text: "正文", attachments: [], bridgePeerAids };
+    const retained = { text: "", attachments: [], bridgePeerAids };
+    expect(clearComposerDraftContentState({ [draftKey]: draft }, draftKey)[draftKey]).toEqual(
+      retained,
+    );
+    expect(restoreComposerDraftSnapshotState({}, draftKey, retained)[draftKey]).toEqual(retained);
+    expect(
+      decodePersistedComposerState({ schemaVersion: 1, drafts: { [draftKey]: retained } }).drafts[
+        draftKey
+      ],
+    ).toEqual(retained);
+  });
+
+  it("撤销合并时保留用户刚修改的 Agent 选择", () => {
+    const draftKey = "env:bridge-undo";
+    const snapshot = { text: "原文", attachments: [], bridgePeerAids: ["doubao246.agentid.cn"] };
+    const merged = mergeComposerDraftContentState({ [draftKey]: snapshot }, draftKey, {
+      text: "合并文",
+      attachments: [],
+    })[draftKey]!;
+    const edited = { ...merged, bridgePeerAids: ["qw246.agentid.cn"] };
+    expect(
+      undoComposerDraftMergeState({ [draftKey]: edited }, draftKey, snapshot, merged)[draftKey],
+    ).toEqual({ ...snapshot, bridgePeerAids: edited.bridgePeerAids });
+  });
+
   it("clears sent content without clearing the selected model or workspace", () => {
     const draftKey = "environment-1:thread-1";
     const draft: ComposerDraft = {

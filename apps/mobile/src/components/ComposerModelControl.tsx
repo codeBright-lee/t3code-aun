@@ -42,7 +42,10 @@ export function ComposerModelControl(props: {
       ).label
     : "";
   const badge = props.modelOption?.providerBadge;
-  const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
+  const aggregate = props.selection?.instanceId === "bridge_all";
+  const label = aggregate
+    ? gt`多个 Agent`
+    : (props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`);
   const providerNameLabel = badge
     ? providerInstanceNameLabel({
         provider: props.modelOption?.providerDriver,
@@ -51,7 +54,7 @@ export function ComposerModelControl(props: {
         showBadge: badge.showBadge,
       })
     : null;
-  const shortLabel = props.modelOption?.shortName ?? label;
+  const shortLabel = aggregate ? label : (props.modelOption?.shortName ?? label);
   return (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -84,7 +87,7 @@ export function ComposerModelControl(props: {
           />
         )
       }
-      label={providerNameLabel ?? shortLabel}
+      label={aggregate ? shortLabel : (providerNameLabel ?? shortLabel)}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
       iconOnly={props.iconOnly}
       suffixWidth={providerNameLabel ? 96 : undefined}

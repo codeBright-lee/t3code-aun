@@ -524,3 +524,61 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     options,
   });
 });
+
+it("新建聚合会话只将正文路由到勾选的 Agent", async () => {
+  using screen = setup();
+  const peer = (flag: string, target: string) => ({
+    driver: "acpRegistry",
+    enabled: true,
+    config: {
+      source: "local",
+      commandPath: "node",
+      commandArgs: ["/bridge/desktop-acp.js", flag, target],
+    },
+  });
+  mocks.serverConfig.mockReturnValue({
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        bridge_all: peer("--peers", "doubao246.agentid.cn,qw246.agentid.cn"),
+        bridge_doubao: peer("--peer", "doubao246.agentid.cn"),
+        bridge_qwen: peer("--peer", "qw246.agentid.cn"),
+      },
+    },
+    providers: [
+      {
+        instanceId: "bridge_all",
+        driver: "acpRegistry",
+        displayName: "全部 Agent",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "default", name: "default", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  act(() => {
+    screen.current.setSelectedModelKey("bridge_all:default");
+    screen.current.setPrompt("比较一下两种方案");
+    mocks.writeSettings(screen.current.draftKey, { bridgePeerAids: ["qw246.agentid.cn"] });
+  });
+  const message = screen.current.buildPendingTaskMessage({
+    threadId: "bridge-thread",
+    commandId: "bridge-command",
+    messageId: "bridge-message",
+    createdAt: "2026-12-15T10:00:00.000Z",
+  });
+  expect(message?.text).toBe("/to qw246.agentid.cn\n比较一下两种方案");
+  act(() =>
+    mocks.writeSettings(screen.current.draftKey, { bridgePeerAids: ["removed.agentid.cn"] }),
+  );
+  expect(() =>
+    screen.current.buildPendingTaskMessage({
+      threadId: "bridge-thread",
+      commandId: "bridge-command",
+      messageId: "bridge-message",
+      createdAt: "2026-12-15T10:00:00.000Z",
+    }),
+  ).toThrow();
+});

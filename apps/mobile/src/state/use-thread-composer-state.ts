@@ -4,6 +4,11 @@ import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
+import {
+  bridgeAgentPrompt,
+  readBridgeAgentCatalog,
+  readBridgeAgentPrompt,
+} from "../features/threads/bridge-agent-selection";
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
@@ -537,6 +542,19 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    const editCatalog = readBridgeAgentCatalog(serverConfig?.settings);
+    const editSelection = draft.modelSelection ?? edit.modelSelection ?? thread.modelSelection;
+    const editAids = draft.bridgePeerAids ?? edit.bridgePeerAids;
+    let routedText;
+    try {
+      routedText = bridgeAgentPrompt(editCatalog, editSelection, editAids, text);
+    } catch (error) {
+      Dialog.alert(
+        m(msg("无法发送")),
+        error instanceof Error ? error.message : m(msg("请重新选择 Agent。")),
+      );
+      return;
+    }
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
@@ -581,7 +599,7 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+        text: restoreAttachmentOnlyBootstrapPrompt(routedText, payload.attachments.length > 0),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),
@@ -851,6 +869,7 @@ export function useThreadComposerState(input: {
         current.text !== draft.text ||
         JSON.stringify(current.context) !== JSON.stringify(draft.context) ||
         JSON.stringify(current.modelSelection) !== JSON.stringify(draft.modelSelection) ||
+        JSON.stringify(current.bridgePeerAids) !== JSON.stringify(draft.bridgePeerAids) ||
         current.runtimeMode !== draft.runtimeMode ||
         current.interactionMode !== draft.interactionMode ||
         current.attachments.length !== attachments.length ||
@@ -892,6 +911,23 @@ export function useThreadComposerState(input: {
       appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
       resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
+    const previousText = selectedThreadMessages?.findLast(
+      (message) => message.role === "user",
+    )?.text;
+    const catalog = readBridgeAgentCatalog(serverConfig?.settings);
+    const bridgeAids =
+      draft.bridgePeerAids ??
+      (previousText ? readBridgeAgentPrompt(previousText)?.aids : undefined);
+    let outgoingText;
+    try {
+      outgoingText = bridgeAgentPrompt(catalog, modelSelection, bridgeAids, text);
+    } catch (error) {
+      Dialog.alert(
+        m(msg("无法发送")),
+        error instanceof Error ? error.message : m(msg("请重新选择 Agent。")),
+      );
+      return null;
+    }
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
     const enqueuePromise = enqueueThreadOutboxMessage({
@@ -899,7 +935,7 @@ export function useThreadComposerState(input: {
       threadId: selectedThreadShell.id,
       messageId,
       commandId: CommandId.make(metadata.commandId),
-      text,
+      text: outgoingText,
       attachments,
       context: draft.context,
       modelSelection,

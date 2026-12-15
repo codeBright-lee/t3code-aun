@@ -1,3 +1,4 @@
+import { readBridgeAgentPrompt } from "./bridge-agent-selection";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -9,7 +10,7 @@ import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
-import { scopedProjectKey } from "../../lib/scopedEntities";
+import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
@@ -698,9 +699,16 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
+    const messageOptions = {
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-    });
+    };
+    let message;
+    try {
+      message = flow.buildPendingTaskMessage(creationMetadata, messageOptions);
+    } catch (error) {
+      Dialog.alert(gt`无法发送`, error instanceof Error ? error.message : gt`请重新选择 Agent。`);
+      return null;
+    }
     if (!message) {
       return null;
     }
@@ -716,6 +724,11 @@ export function NewTaskDraftScreen(props: {
       );
       return null;
     }
+    const bridgeTargets = readBridgeAgentPrompt(message.text)?.aids;
+    if (bridgeTargets)
+      updateComposerDraftSettings(scopedThreadKey(message.environmentId, message.threadId), {
+        bridgePeerAids: bridgeTargets,
+      });
     promptInputRef.current?.blur();
     navigation.dispatch(
       CommonActions.setParams(

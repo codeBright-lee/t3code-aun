@@ -1,3 +1,4 @@
+import { bridgeAgentPrompt, readBridgeAgentCatalog } from "./bridge-agent-selection";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
@@ -829,7 +830,12 @@ export function NewTaskFlowProvider(
       threadId: ThreadId.make(metadata.threadId),
       messageId: MessageId.make(metadata.messageId),
       commandId: CommandId.make(metadata.commandId),
-      text,
+      text: bridgeAgentPrompt(
+        readBridgeAgentCatalog(selectedEnvironmentServerConfig?.settings),
+        draftModelSelection,
+        draft.bridgePeerAids,
+        text,
+      ),
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,

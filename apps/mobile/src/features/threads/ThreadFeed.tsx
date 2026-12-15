@@ -1,3 +1,11 @@
+import { BridgeAgentReplyCards } from "./BridgeAgentReplyCards";
+import {
+  readBridgeAgentCatalog,
+  readBridgeAgentPrompt,
+  splitBridgeAgentReplies,
+  type BridgeAgentCatalog,
+} from "./bridge-agent-selection";
+import { useEnvironmentServerConfig, useThreadShell } from "../../state/entities";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -2028,6 +2036,8 @@ function renderFeedEntry(
     | "workspaceRoot"
     | "worktreeSetup"
   > & {
+    readonly bridgeCatalog: BridgeAgentCatalog | null;
+    readonly bridgeTargets: ReadonlyMap<string, ReadonlyArray<string>>;
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
     readonly setupDetailsOpen: boolean;
@@ -2147,6 +2157,18 @@ function renderFeedEntry(
   }
 
   if (entry.type === "thinking") {
+    if (props.bridgeCatalog && props.bridgeTargets.has("__latest")) {
+      return (
+        <BridgeAgentReplyCards
+          agents={props.bridgeCatalog.agents.filter((agent) =>
+            props.bridgeTargets.get("__latest")!.includes(agent.aid),
+          )}
+          replies={[]}
+          active
+          renderReply={() => null}
+        />
+      );
+    }
     return (
       <ThreadThinkingRow
         rowSizing={props.workRowSizing}
@@ -2332,8 +2354,17 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const presentation = resolveUserMessagePresentation(message);
+    const rawPresentation = resolveUserMessagePresentation(message);
+    const directed =
+      props.bridgeCatalog && isUser
+        ? readBridgeAgentPrompt(rawPresentation.text, props.bridgeCatalog.agents)
+        : null;
+    const presentation = directed ? { ...rawPresentation, text: directed.text } : rawPresentation;
     const renderedText = presentation.text;
+    const bridgeReplies =
+      props.bridgeCatalog && !isUser
+        ? splitBridgeAgentReplies(renderedText, props.bridgeCatalog.agents)
+        : null;
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const hasReviewCommentContext = presentation.text.includes("<review_comment");
@@ -2751,7 +2782,33 @@ function renderFeedEntry(
         )}
         {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
       >
-        {renderedText.trim().length > 0 ? (
+        {props.bridgeCatalog && bridgeReplies !== null ? (
+          <BridgeAgentReplyCards
+            agents={props.bridgeCatalog.agents.filter(
+              (agent) =>
+                props.bridgeTargets.get(message.id)?.includes(agent.aid) ??
+                renderedText.includes(`[${agent.aid}] `),
+            )}
+            replies={bridgeReplies}
+            active={assistantTurnStillInProgress}
+            renderReply={(text) => (
+              <MarkdownImageAvailableWidthContext value={props.markdownContentWidth - 32}>
+                <AssistantMarkdownContent
+                  markdown={text}
+                  citationSource={{ threadId: props.threadId, messageId: message.id }}
+                  onCiteAssistantText={props.onCiteAssistantText}
+                  environmentId={props.environmentId}
+                  markdownStyles={styles}
+                  linkHandlers={props.markdownLinkHandlers}
+                  reply={message.projectedItem}
+                  onUseArtifactTemplate={props.onUseArtifactTemplate}
+                  renderImage={props.renderMarkdownImage}
+                  skills={props.skills}
+                />
+              </MarkdownImageAvailableWidthContext>
+            )}
+          />
+        ) : renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
               markdown={renderedText}
@@ -3202,6 +3259,28 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const locale = useLocale();
   const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
+  const bridgeConfig = useEnvironmentServerConfig(props.environmentId);
+  const bridgeThread = useThreadShell({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+  });
+  const bridgeCatalog =
+    bridgeThread?.modelSelection.instanceId === "bridge_all"
+      ? readBridgeAgentCatalog(bridgeConfig?.settings)
+      : null;
+  const bridgeTargets = new Map<string, ReadonlyArray<string>>();
+  let bridgeSelection: ReadonlyArray<string> | undefined;
+  for (const entry of props.feed) {
+    if (entry.type !== "message") continue;
+    if (entry.message.role === "user")
+      bridgeSelection =
+        readBridgeAgentPrompt(entry.message.text)?.aids ??
+        bridgeCatalog?.agents.map((agent) => agent.aid);
+    if (bridgeSelection) {
+      bridgeTargets.set(entry.message.id, bridgeSelection);
+      bridgeTargets.set("__latest", bridgeSelection);
+    }
+  }
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
@@ -3848,6 +3927,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const listAppearanceData = {
     // Rows hold translated text, so a language switch has to invalidate them.
     locale,
+    bridgeCatalog,
+    bridgeTargets,
     setupDetailsOpen,
     disclosureLayout,
     reduceMotion,
@@ -4362,6 +4443,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ) : null}
           {renderFeedEntry(info, {
             m,
+            bridgeCatalog,
+            bridgeTargets,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,
             environmentId: props.environmentId,

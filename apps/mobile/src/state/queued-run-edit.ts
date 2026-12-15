@@ -1,3 +1,4 @@
+import { readBridgeAgentPrompt } from "../features/threads/bridge-agent-selection";
 import type {
   ChatAttachment,
   MessageId,
@@ -44,6 +45,7 @@ import {
 export interface QueuedRunEdit {
   readonly modelSelection?: ModelSelection;
   readonly followsThreadSelection?: boolean;
+  readonly bridgePeerAids?: ReadonlyArray<string>;
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
@@ -118,6 +120,7 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const recovery = resolveQueuedEditExit({
     editChanged:
       modelChanged ||
+      !Equal.equals(editDraft.bridgePeerAids, edit.bridgePeerAids) ||
       editDraft.text !== edit.originalText ||
       editDraft.attachments.length > 0 ||
       edit.removedExistingAttachment === true,
@@ -128,6 +131,8 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
       threadDraft.attachments.length === 0,
   });
   if (recovery === "kept") {
+    if (editDraft.bridgePeerAids !== undefined)
+      updateComposerDraftSettings(threadKey, { bridgePeerAids: editDraft.bridgePeerAids });
     if (modelChanged)
       updateComposerDraftSettings(threadKey, { modelSelection: editDraft.modelSelection });
     // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
@@ -172,13 +177,20 @@ export function beginQueuedRunEdit(
     ],
   );
   clearComposerDraft(draftKey);
-  setComposerDraftText(draftKey, originalText);
+  const bridgePrompt =
+    edit.modelSelection?.instanceId === "bridge_all" ? readBridgeAgentPrompt(originalText) : null;
+  setComposerDraftText(draftKey, bridgePrompt?.text ?? originalText);
+  if (bridgePrompt) updateComposerDraftSettings(draftKey, { bridgePeerAids: bridgePrompt.aids });
   if (edit.modelSelection && !edit.followsThreadSelection)
     updateComposerDraftSettings(draftKey, { modelSelection: edit.modelSelection });
   setComposerDraftContext(draftKey, edit.context);
   queuedRunEdits.begin(
     threadKey,
-    { ...edit, originalText },
+    {
+      ...edit,
+      originalText: bridgePrompt?.text ?? originalText,
+      ...(bridgePrompt ? { bridgePeerAids: bridgePrompt.aids } : {}),
+    },
     { runs, onRunLeftQueue: exitQueuedRunEdit },
   );
 }
