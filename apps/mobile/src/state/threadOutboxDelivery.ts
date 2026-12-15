@@ -1,3 +1,4 @@
+import { bridgeAgentMessageText } from "../features/threads/bridge-agent-selection";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -1022,7 +1023,7 @@ export function createThreadOutboxDelivery(): {
         },
         modelSelection: sendSettings.modelSelection,
         titleSeed: deriveThreadTitleSeed(
-          { text: queuedMessage.text, attachments: queuedMessage.attachments },
+          { text: bridgeAgentMessageText(queuedMessage), attachments: queuedMessage.attachments },
           m,
         ),
         runtimeMode: sendSettings.runtimeMode,

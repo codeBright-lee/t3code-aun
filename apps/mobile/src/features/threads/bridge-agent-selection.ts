@@ -173,3 +173,12 @@ export function splitBridgeAgentReplies(text: string, agents: ReadonlyArray<Brid
     return { ...agent, text: body, status };
   });
 }
+
+export function bridgeAgentMessageText(input: {
+  readonly text: string;
+  readonly modelSelection?: ModelSelection | null;
+}): string {
+  return input.modelSelection?.instanceId === "bridge_all"
+    ? (readBridgeAgentPrompt(input.text)?.text ?? input.text)
+    : input.text;
+}

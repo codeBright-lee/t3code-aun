@@ -6,10 +6,17 @@ import { serializeComposerMessageForServer } from "./composerContext";
 import {
   buildProjectThreadStartTurnInput,
   deriveThreadTitleFromPrompt,
+  deriveUnsentThreadTitle,
   type ProjectThreadStartTurnSpec,
 } from "./projectThreadStartTurn";
 
 describe("project thread title", () => {
+  it("聚合会话标题使用正文，不显示内部路由", () => {
+    const text = "/to doubao246.agentid.cn,qw246.agentid.cn\n比较两种方案";
+    const modelSelection = { instanceId: ProviderInstanceId.make("bridge_all"), model: "default" };
+    expect(deriveUnsentThreadTitle({ text, attachments: [], modelSelection })).toBe("比较两种方案");
+  });
+
   it.each([
     {
       type: "image" as const,

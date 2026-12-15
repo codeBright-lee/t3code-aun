@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Button } from "../../components/ui/Button";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useGT } from "gt-react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -11,6 +12,7 @@ export function BridgeAgentReplyCards(props: {
   readonly renderReply: (text: string, aid: string) => ReactNode;
 }) {
   const gt = useGT();
+  const [expandedErrors, setExpandedErrors] = useState<ReadonlySet<string>>(() => new Set());
   return (
     <View className="gap-3">
       {props.agents.map((agent) => {
@@ -48,7 +50,29 @@ export function BridgeAgentReplyCards(props: {
                 {status}
               </Text>
             </View>
-            {reply ? props.renderReply(reply.text, agent.aid) : null}
+            {reply?.status === "failed" ? (
+              <>
+                {expandedErrors.has(agent.aid) ? (
+                  props.renderReply(reply.text, agent.aid)
+                ) : (
+                  <Text className="text-sm text-foreground-muted" numberOfLines={4}>
+                    {reply.text}
+                  </Text>
+                )}
+                <Button
+                  label={expandedErrors.has(agent.aid) ? gt`收起错误详情` : gt`展开错误详情`}
+                  onPress={() =>
+                    setExpandedErrors((previous) => {
+                      const next = new Set(previous);
+                      if (!next.delete(agent.aid)) next.add(agent.aid);
+                      return next;
+                    })
+                  }
+                />
+              </>
+            ) : reply ? (
+              props.renderReply(reply.text, agent.aid)
+            ) : null}
           </View>
         );
       })}

@@ -1,3 +1,4 @@
+import { bridgeAgentMessageText } from "../features/threads/bridge-agent-selection";
 import {
   CommandId,
   MessageId,
@@ -45,7 +46,13 @@ export interface ProjectThreadStartTurnSpec {
 
 export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpec) {
   const title = deriveThreadTitleSeed(
-    { text: spec.titleText ?? spec.text, attachments: spec.uploadedAttachments },
+    {
+      text: bridgeAgentMessageText({
+        text: spec.titleText ?? spec.text,
+        modelSelection: spec.modelSelection,
+      }),
+      attachments: spec.uploadedAttachments,
+    },
     m,
   );
   const isWorktree = spec.workspaceMode === "worktree";
@@ -104,11 +111,16 @@ export function deriveThreadTitleFromPrompt(value: string, resolve: MessageResol
 
 /** Titles a new task the server has not created yet; one with only attachments shows their count. */
 export function deriveUnsentThreadTitle(
-  input: { readonly text: string; readonly attachments: ReadonlyArray<unknown> },
+  input: {
+    readonly text: string;
+    readonly attachments: ReadonlyArray<unknown>;
+    readonly modelSelection?: ModelSelection;
+  },
   resolve: MessageResolver = m,
 ): string {
-  if (input.text.trim().length > 0 || input.attachments.length === 0) {
-    return deriveThreadTitleFromPrompt(input.text, resolve);
+  const text = bridgeAgentMessageText(input);
+  if (text.trim().length > 0 || input.attachments.length === 0) {
+    return deriveThreadTitleFromPrompt(text, resolve);
   }
   return resolve(
     msg`${plural(
