@@ -6,6 +6,7 @@ import {
   readBridgeAgentPrompt,
   splitBridgeAgentReplies,
   selectedBridgeAgentAids,
+  bridgeAgentSelectionBadge,
 } from "./bridge-agent-selection";
 
 const peers = ["doubao246.agentid.cn", "qw246.agentid.cn"];
@@ -81,6 +82,26 @@ describe("共享桌面多 Agent", () => {
     const catalog = readBridgeAgentCatalog(settings)!;
     expect(selectedBridgeAgentAids(catalog, selection, undefined)).toEqual([]);
     expect(() => bridgeAgentPrompt(catalog, selection, undefined, "正文")).toThrow();
+  });
+  it("仅全部选中时显示全，部分选择显示多", () => {
+    const catalog = readBridgeAgentCatalog(settings)!;
+    expect(bridgeAgentSelectionBadge(catalog, [peers[0]!])).toBe("多");
+    expect(bridgeAgentSelectionBadge(catalog, peers.toReversed())).toBe("全");
+    expect(bridgeAgentSelectionBadge(catalog, [peers[0]!, peers[0]!])).toBe("多");
+    expect(bridgeAgentSelectionBadge(catalog, undefined)).toBe("多");
+    expect(bridgeAgentSelectionBadge(catalog, [peers[0]!, "unknown.agentid.cn"])).toBe("多");
+    const threeAgentCatalog = {
+      ...catalog,
+      agents: [
+        ...catalog.agents,
+        {
+          aid: "third.agentid.cn",
+          instanceId: ProviderInstanceId.make("bridge_third"),
+          label: "第三个 Agent",
+        },
+      ],
+    };
+    expect(bridgeAgentSelectionBadge(threeAgentCatalog, peers)).toBe("多");
   });
   it("只隐藏合法组内定向指令，保留正文和未知命令", () => {
     const catalog = readBridgeAgentCatalog(settings)!;

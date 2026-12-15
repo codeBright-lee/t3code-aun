@@ -1,4 +1,4 @@
-import { readBridgeAgentCatalog } from "./bridge-agent-selection";
+import { bridgeAgentSelectionBadge, readBridgeAgentCatalog } from "./bridge-agent-selection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -644,11 +644,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.instanceId === currentModelSelection.instanceId &&
         option.selection.model === currentModelSelection.model,
     ) ?? null;
+  const bridgeAgentCatalog = readBridgeAgentCatalog(props.serverConfig?.settings);
   const singleDesktopAgent =
     currentModelSelection.instanceId === "bridge_all" && bridgePeerAids?.length === 1
-      ? readBridgeAgentCatalog(props.serverConfig?.settings)?.agents.find(
-          (agent) => agent.aid === bridgePeerAids[0],
-        )
+      ? bridgeAgentCatalog?.agents.find((agent) => agent.aid === bridgePeerAids[0])
+      : undefined;
+  const aggregateBadgeLabel =
+    currentModelSelection.instanceId === "bridge_all" && bridgeAgentCatalog
+      ? bridgeAgentSelectionBadge(bridgeAgentCatalog, bridgePeerAids)
       : undefined;
   const displayedModelOption = singleDesktopAgent
     ? (modelOptions.find(
@@ -732,6 +735,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={displayedModelOption}
+        aggregateBadgeLabel={aggregateBadgeLabel}
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}

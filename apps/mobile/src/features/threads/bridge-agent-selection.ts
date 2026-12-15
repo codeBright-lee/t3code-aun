@@ -9,6 +9,18 @@ export interface BridgeAgentCatalog {
   readonly instanceId: ProviderInstanceId;
   readonly agents: ReadonlyArray<BridgeAgent>;
 }
+
+export function bridgeAgentSelectionBadge(
+  catalog: BridgeAgentCatalog,
+  aids: ReadonlyArray<string> | undefined,
+): "多" | "全" {
+  const selected = new Set(aids);
+  return selected.size === catalog.agents.length &&
+    catalog.agents.every((agent) => selected.has(agent.aid))
+    ? "全"
+    : "多";
+}
+
 const aidPattern = /^[a-z0-9][a-z0-9._-]*\.agentid\.cn$/;
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

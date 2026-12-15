@@ -12,6 +12,7 @@ import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from ".
 
 export function ComposerModelControl(props: {
   readonly modelOption: ModelOption | null;
+  readonly aggregateBadgeLabel?: "多" | "全";
   readonly selection: ModelSelection | null;
   readonly provider: ProviderDriverKind | undefined;
   readonly reportedSelection?: ModelSelection | null | undefined;
@@ -45,6 +46,11 @@ export function ComposerModelControl(props: {
   const aggregate =
     props.selection?.instanceId === "bridge_all" &&
     (!props.modelOption || props.modelOption.selection.instanceId === "bridge_all");
+  const badgeAccessibilityName = aggregate
+    ? props.aggregateBadgeLabel === "全"
+      ? badge?.displayName
+      : null
+    : badge?.displayName;
   const label = aggregate
     ? gt`多个 Agent`
     : (props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`);
@@ -62,7 +68,7 @@ export function ComposerModelControl(props: {
       accessibilityLabel={[
         gt`Model and reasoning settings`,
         label,
-        badge?.showBadge ? badge.displayName : null,
+        badge?.showBadge ? badgeAccessibilityName : null,
         summary,
       ]
         .filter(Boolean)
@@ -75,7 +81,7 @@ export function ComposerModelControl(props: {
           <ProviderInstanceIcon
             iconUrl={props.modelOption?.providerIconUrl}
             provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
+            displayName={aggregate ? (props.aggregateBadgeLabel ?? "多") : badge.displayName}
             accentColor={badge.accentColor}
             showBadge
             surfaceColor={props.surfaceColor}
