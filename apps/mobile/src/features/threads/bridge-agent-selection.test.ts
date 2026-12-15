@@ -77,6 +77,11 @@ describe("共享桌面多 Agent", () => {
     ).toEqual([peers[0]]);
     expect(() => bridgeAgentPrompt(null, selection, [peers[0]!], "正文")).toThrow();
   });
+  it("新草稿未选择目标时不默认发送给桌面全部成员", () => {
+    const catalog = readBridgeAgentCatalog(settings)!;
+    expect(selectedBridgeAgentAids(catalog, selection, undefined)).toEqual([]);
+    expect(() => bridgeAgentPrompt(catalog, selection, undefined, "正文")).toThrow();
+  });
   it("只隐藏合法组内定向指令，保留正文和未知命令", () => {
     const catalog = readBridgeAgentCatalog(settings)!;
     expect(readBridgeAgentPrompt(`/to ${peers.join(",")}\n第一行\n第二行`, catalog.agents)).toEqual(

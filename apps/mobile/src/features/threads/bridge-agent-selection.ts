@@ -110,10 +110,7 @@ export function selectedBridgeAgentAids(
     const agent = catalog.agents.find((agent) => agent.instanceId === selection?.instanceId);
     return agent ? [agent.aid] : [];
   }
-  return (
-    (previousText ? readBridgeAgentPrompt(previousText)?.aids : undefined) ??
-    catalog.agents.map((agent) => agent.aid)
-  );
+  return (previousText ? readBridgeAgentPrompt(previousText)?.aids : undefined) ?? [];
 }
 
 export function bridgeAgentPrompt(
@@ -123,12 +120,8 @@ export function bridgeAgentPrompt(
   text: string,
 ): string {
   if (selection?.instanceId !== "bridge_all") return text;
-  if (!catalog) {
-    if (aids !== undefined) throw new Error("共享 Agent 列表尚未就绪，请连接后核对原选择。");
-    return text;
-  }
-  const targets =
-    aids ?? readBridgeAgentPrompt(text)?.aids ?? catalog.agents.map((agent) => agent.aid);
+  if (!catalog) throw new Error("共享 Agent 列表尚未就绪，请连接后核对原选择。");
+  const targets = aids ?? readBridgeAgentPrompt(text)?.aids ?? [];
   if (
     !targets.length ||
     targets.length > 32 ||
