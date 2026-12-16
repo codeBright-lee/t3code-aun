@@ -21,8 +21,8 @@ async function loadConfig(variant: string | undefined) {
 
 it("手机修复包使用递增的可见版本和 Android 版本号", async () => {
   const config = await loadConfig("development");
-  expect(config.version).toBe("2.5.3");
-  expect(config.android?.versionCode).toBe(13);
+  expect(config.version).toBe("2.5.8");
+  expect(config.android?.versionCode).toBe(18);
   expect(config.android?.package).toBe("com.t3tools.t3code.dev");
 });
 

@@ -1604,10 +1604,9 @@ export function ThreadSettingsPickerScreen(
         )}
         onClose={props.onClose}
         onOtherSettings={() => setShowOtherSettings(true)}
-        onConfirm={(aids) => {
+        onChange={(aids) => {
           updateComposerDraftSettings(props.draftKey!, { bridgePeerAids: aids });
           props.onSelectModel(groupOption);
-          props.onClose();
         }}
       />
     );
