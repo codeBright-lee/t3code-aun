@@ -10852,15 +10852,15 @@
   "64338d507e708bef": "Die geteilten Inhalte sind nicht mehr im Posteingang. Du kannst diesen Aufgabenentwurf weiter bearbeiten.",
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
   "94b99087ba8d4d56": "Jedes Repository startet von seinem eigenen Standard-Branch",
-  "f684dce99bd1181e": [
-    "Dein Entwurf ist auf diesem Gerät gespeichert. ",
+  "5ec2998fb2e355f4": "Modelle werden geladen…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " hat kein verfügbares Modell. Installiere dort einen Anbieter oder melde dich an, um eines zu wählen."
+    " hat keine verfügbaren Modelle. Aktiviere oder richte dort einen Anbieter ein, um einen neuen Thread zu starten."
   ],
-  "3a3930717d8d73b4": "Dein Entwurf ist auf diesem Gerät gespeichert. Verbinde dich mit einer Umgebung, um ihr erstes Modell zu wählen.",
+  "6f0240d491d1a6c2": "Verbinde dich mit einer Umgebung, um einen neuen Thread zu starten.",
   "8110118e77641eb1": "Füge eine Umgebung hinzu, bevor du eine Aufgabe erstellst.",
   "bcac0eb9a240997a": "Projekte werden aus der gespeicherten Umgebung geladen.",
   "985e9f1dac7c604e": "Projekte durchsuchen",
@@ -12901,7 +12901,13 @@
   "b666e0b370a61601": "Fehlerdetails anzeigen",
   "ff2dd6ec18c25362": "Antwort konnte nicht gesendet werden.",
   "803d2b0ca2714c72": "Antwort senden",
-  "66503eb2e1b5bc8d": ["Antwort an ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Antwort an ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "Der Anbieterprozess für diese Anfrage ist nicht mehr verfügbar.",
   "dc3efd65b7860cd8": "In der Warteschlange",
   "3d68097787920fae": "Wird gestartet",

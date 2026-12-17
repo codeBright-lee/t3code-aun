@@ -1051,16 +1051,17 @@ export function NewTaskDraftScreen(props: {
           <View pointerEvents="box-none" className="flex-1 justify-end gap-3 p-4">
             {environmentControl}
             <Text className="text-foreground-muted">
-              {environmentConnected && selectedEnvironmentServerConfig ? (
-                <T>
-                  Your draft is saved on this device. <Var>{selectedEnvironmentLabel}</Var> has no
-                  model available. Install or sign in to a provider there to choose one.
-                </T>
+              {environmentConnected ? (
+                selectedEnvironmentServerConfig ? (
+                  <T>
+                    <Var>{selectedEnvironmentLabel}</Var> has no available models. Enable or set up
+                    a provider there to start a new thread.
+                  </T>
+                ) : (
+                  gt`Loading models…`
+                )
               ) : (
-                <T>
-                  Your draft is saved on this device. Connect to an environment to choose its first
-                  model.
-                </T>
+                <T>Connect to an environment to start a new thread.</T>
               )}
             </Text>
             <ComposerEditor

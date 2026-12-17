@@ -10823,15 +10823,15 @@
   "64338d507e708bef": "O conteúdo compartilhado não está mais na caixa de entrada. Você pode continuar editando o rascunho desta tarefa.",
   "c5b11890aa7f406f": "No que vamos trabalhar?",
   "94b99087ba8d4d56": "Cada repositório começa a partir do seu próprio branch padrão",
-  "f684dce99bd1181e": [
-    "Seu rascunho está salvo neste dispositivo. ",
+  "5ec2998fb2e355f4": "Carregando modelos…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " não tem nenhum modelo disponível. Instale um provedor ou entre em um lá para escolher um."
+    " não tem modelos disponíveis. Ative ou configure um provedor lá para iniciar uma nova conversa."
   ],
-  "3a3930717d8d73b4": "Seu rascunho está salvo neste dispositivo. Conecte-se a um ambiente para escolher o primeiro modelo.",
+  "6f0240d491d1a6c2": "Conecte-se a um ambiente para iniciar uma nova conversa.",
   "8110118e77641eb1": "Adicione um ambiente antes de criar uma tarefa.",
   "bcac0eb9a240997a": "Carregando projetos do ambiente salvo.",
   "985e9f1dac7c604e": "Pesquisar projetos",
@@ -12856,7 +12856,13 @@
   "b666e0b370a61601": "Expandir detalhes do erro",
   "ff2dd6ec18c25362": "Não foi possível enviar a resposta.",
   "803d2b0ca2714c72": "Enviar resposta",
-  "66503eb2e1b5bc8d": ["Responder a ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Responder a ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "O processo do provedor para esta solicitação não está mais disponível.",
   "dc3efd65b7860cd8": "Na fila",
   "3d68097787920fae": "Iniciando",

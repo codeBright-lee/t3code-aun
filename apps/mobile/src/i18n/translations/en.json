@@ -10644,15 +10644,15 @@
   "64338d507e708bef": "The shared content is no longer in the inbox. You can continue editing this task draft.",
   "c5b11890aa7f406f": "What should we work on?",
   "94b99087ba8d4d56": "Each repository starts from its own default branch",
-  "f684dce99bd1181e": [
-    "Your draft is saved on this device. ",
+  "5ec2998fb2e355f4": "Loading models…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " has no model available. Install or sign in to a provider there to choose one."
+    " has no available models. Enable or set up a provider there to start a new thread."
   ],
-  "3a3930717d8d73b4": "Your draft is saved on this device. Connect to an environment to choose its first model.",
+  "6f0240d491d1a6c2": "Connect to an environment to start a new thread.",
   "8110118e77641eb1": "Add an environment before creating a task.",
   "bcac0eb9a240997a": "Loading projects from the saved environment.",
   "985e9f1dac7c604e": "Search projects",
@@ -12656,7 +12656,13 @@
   "b666e0b370a61601": "展开错误详情",
   "ff2dd6ec18c25362": "Failed to submit response.",
   "803d2b0ca2714c72": "Submit response",
-  "66503eb2e1b5bc8d": ["Reply to ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Reply to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "The provider process for this request is no longer available.",
   "dc3efd65b7860cd8": "排队中",
   "3d68097787920fae": "启动中",

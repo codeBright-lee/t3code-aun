@@ -11809,15 +11809,15 @@
   "64338d507e708bef": "Udostępniona treść nie znajduje się już w skrzynce odbiorczej. Możesz kontynuować edytowanie tego szkicu zadania.",
   "c5b11890aa7f406f": "Nad czym mamy pracować?",
   "94b99087ba8d4d56": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
-  "f684dce99bd1181e": [
-    "Twój szkic jest zapisany na tym urządzeniu. ",
+  "5ec2998fb2e355f4": "Wczytywanie modeli…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " nie ma dostępnego modelu. Zainstaluj lub zaloguj się tam do dostawcy, aby wybrać model."
+    " nie ma dostępnych modeli. Włącz lub skonfiguruj tam dostawcę, aby rozpocząć nowy wątek."
   ],
-  "3a3930717d8d73b4": "Twój szkic jest zapisany na tym urządzeniu. Połącz się ze środowiskiem, aby wybrać jego pierwszy model.",
+  "6f0240d491d1a6c2": "Połącz się ze środowiskiem, aby rozpocząć nowy wątek.",
   "8110118e77641eb1": "Dodaj środowisko przed utworzeniem zadania.",
   "bcac0eb9a240997a": "Ładowanie projektów z zapisanego środowiska.",
   "985e9f1dac7c604e": "Wyszukaj projekty",
@@ -13900,7 +13900,13 @@
   "b666e0b370a61601": "Rozwiń szczegóły błędu",
   "ff2dd6ec18c25362": "Nie udało się wysłać odpowiedzi.",
   "803d2b0ca2714c72": "Wyślij odpowiedź",
-  "66503eb2e1b5bc8d": ["Odpowiedz: ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Odpowiedz: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "Proces dostawcy dla tego żądania nie jest już dostępny.",
   "dc3efd65b7860cd8": "W kolejce",
   "3d68097787920fae": "Uruchamianie",

@@ -10738,15 +10738,15 @@
   "64338d507e708bef": "Det delade innehållet finns inte längre i inkorgen. Du kan fortsätta redigera utkastet till uppgiften.",
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
   "94b99087ba8d4d56": "Varje repo utgår från sin egen standardgren",
-  "f684dce99bd1181e": [
-    "Ditt utkast är sparat på den här enheten. ",
+  "5ec2998fb2e355f4": "Laddar modeller…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " har ingen tillgänglig modell. Installera eller logga in hos en leverantör där för att välja en."
+    " har inga tillgängliga modeller. Aktivera eller konfigurera en leverantör där för att starta en ny tråd."
   ],
-  "3a3930717d8d73b4": "Ditt utkast är sparat på den här enheten. Anslut till en miljö för att välja dess första modell.",
+  "6f0240d491d1a6c2": "Anslut till en miljö för att starta en ny tråd.",
   "8110118e77641eb1": "Lägg till en miljö innan du skapar en uppgift.",
   "bcac0eb9a240997a": "Läser in projekt från den sparade miljön.",
   "985e9f1dac7c604e": "Sök projekt",
@@ -12729,7 +12729,13 @@
   "b666e0b370a61601": "Visa felinformation",
   "ff2dd6ec18c25362": "Det gick inte att skicka svaret.",
   "803d2b0ca2714c72": "Skicka svar",
-  "66503eb2e1b5bc8d": ["Svara till ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Svara till ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "Leverantörsprocessen för den här begäran är inte längre tillgänglig.",
   "dc3efd65b7860cd8": "I kö",
   "3d68097787920fae": "Startar",

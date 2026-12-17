@@ -10831,15 +10831,15 @@
   "64338d507e708bef": "El contenido compartido ya no está en la bandeja de entrada. Puedes seguir editando este borrador de tarea.",
   "c5b11890aa7f406f": "¿En qué trabajamos?",
   "94b99087ba8d4d56": "Cada repositorio parte de su propia rama predeterminada",
-  "f684dce99bd1181e": [
-    "Tu borrador está guardado en este dispositivo. ",
+  "5ec2998fb2e355f4": "Cargando modelos…",
+  "45c8d570adb9f898": [
     {
       "i": 1,
       "v": "v"
     },
-    " no tiene ningún modelo disponible. Instala un proveedor o inicia sesión en uno allí para elegir uno."
+    " no tiene modelos disponibles. Activa o configura un proveedor allí para iniciar una conversación nueva."
   ],
-  "3a3930717d8d73b4": "Tu borrador está guardado en este dispositivo. Conéctate a un entorno para elegir su primer modelo.",
+  "6f0240d491d1a6c2": "Conéctate a un entorno para iniciar una conversación nueva.",
   "8110118e77641eb1": "Añade un entorno antes de crear una tarea.",
   "bcac0eb9a240997a": "Cargando proyectos del entorno guardado.",
   "985e9f1dac7c604e": "Buscar proyectos",
@@ -12864,7 +12864,13 @@
   "b666e0b370a61601": "Mostrar detalles del error",
   "ff2dd6ec18c25362": "No se pudo enviar la respuesta.",
   "803d2b0ca2714c72": "Enviar respuesta",
-  "66503eb2e1b5bc8d": ["Responder a ", { "i": 1, "v": "v" }],
+  "66503eb2e1b5bc8d": [
+    "Responder a ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "0e0ebf34c7df11e2": "El proceso del proveedor para esta solicitud ya no está disponible.",
   "dc3efd65b7860cd8": "En cola",
   "3d68097787920fae": "Iniciando",
