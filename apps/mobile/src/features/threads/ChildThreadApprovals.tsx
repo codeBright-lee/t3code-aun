@@ -66,11 +66,15 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
 export function ChildThreadApprovals({
   threadRef,
   maxHeight,
+  excludeThreadIds,
 }: {
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
+  excludeThreadIds?: ReadonlyArray<string>;
 }) {
-  const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const allApprovals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const excluded = new Set(excludeThreadIds ?? []);
+  const approvals = allApprovals.filter((entry) => !excluded.has(entry.thread.threadId));
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (

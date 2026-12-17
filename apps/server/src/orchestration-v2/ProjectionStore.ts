@@ -1384,7 +1384,9 @@ const shellIndexLineage = (row: {
 }): OrchestrationV2ThreadShell["lineage"] => ({
   parentThreadId: row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
   relationshipToParent:
-    row.relationship_to_parent === "fork" || row.relationship_to_parent === "subagent"
+    row.relationship_to_parent === "fork" ||
+    row.relationship_to_parent === "subagent" ||
+    row.relationship_to_parent === "group_member"
       ? row.relationship_to_parent
       : null,
   rootThreadId: ThreadId.make(row.root_thread_id),
@@ -2029,6 +2031,9 @@ export function threadShellFromProjection(
       ? {}
       : { activeOrderKey: projection.thread.activeOrderKey }),
     lineage: projection.thread.lineage,
+    ...(projection.thread.groupMembers === undefined
+      ? {}
+      : { groupMembers: projection.thread.groupMembers }),
     forkedFrom: projection.thread.forkedFrom,
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     ...(projection.thread.historyOrigin === undefined
@@ -2362,6 +2367,9 @@ function shellFromState(input: {
       ? {}
       : { activeOrderKey: input.state.thread.activeOrderKey }),
     lineage: input.state.thread.lineage,
+    ...(input.state.thread.groupMembers === undefined
+      ? {}
+      : { groupMembers: input.state.thread.groupMembers }),
     forkedFrom: input.state.thread.forkedFrom,
     activeProviderThreadId: input.state.thread.activeProviderThreadId,
     ...(input.state.thread.historyOrigin === undefined
@@ -7094,7 +7102,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           )
           AND t.deleted_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
-          AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+          AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') IN ('subagent', 'group_member')
             OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
         ORDER BY t.thread_id`.pipe(
         Effect.map((rows) =>
@@ -9133,6 +9141,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE ${includeDeleted ? sql`1 = 1` : sql`t.deleted_at IS NULL`}${
               listedOnly
                 ? sql` AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                    AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'group_member'
                     AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1`
                 : sql``
             }${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}${
@@ -9469,6 +9478,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                    AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'group_member'
                 OR NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_threads parent
                   WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
@@ -10432,6 +10442,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                    AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'group_member'
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
           AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
           AND json_extract(t.payload_json, '$.settledOverride') = 'settled'

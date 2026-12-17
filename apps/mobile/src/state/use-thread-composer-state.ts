@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
+import { prepareBridgeGroupMessage } from "../features/threads/bridge-agent-group";
 import {
   bridgeAgentPrompt,
   readBridgeAgentCatalog,
@@ -870,6 +871,7 @@ export function useThreadComposerState(input: {
         JSON.stringify(current.context) !== JSON.stringify(draft.context) ||
         JSON.stringify(current.modelSelection) !== JSON.stringify(draft.modelSelection) ||
         JSON.stringify(current.bridgePeerAids) !== JSON.stringify(draft.bridgePeerAids) ||
+        JSON.stringify(current.groupTargets) !== JSON.stringify(draft.groupTargets) ||
         current.runtimeMode !== draft.runtimeMode ||
         current.interactionMode !== draft.interactionMode ||
         current.attachments.length !== attachments.length ||
@@ -918,16 +920,23 @@ export function useThreadComposerState(input: {
     const bridgeAids =
       draft.bridgePeerAids ??
       (previousText ? readBridgeAgentPrompt(previousText)?.aids : undefined);
-    let outgoingText;
-    try {
-      outgoingText = bridgeAgentPrompt(catalog, modelSelection, bridgeAids, text);
-    } catch (error) {
+    const preparedMessage = prepareBridgeGroupMessage(
+      catalog,
+      modelSelection,
+      bridgeAids,
+      text,
+      thread.source.groupMembers,
+      draft.groupTargets,
+    );
+    if (preparedMessage._tag === "Failure") {
+      const error = preparedMessage.cause;
       Dialog.alert(
         m(msg("无法发送")),
         error instanceof Error ? error.message : m(msg("请重新选择 Agent。")),
       );
       return null;
     }
+    const { outgoingText, groupTargets } = preparedMessage;
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
     const enqueuePromise = enqueueThreadOutboxMessage({
@@ -936,6 +945,7 @@ export function useThreadComposerState(input: {
       messageId,
       commandId: CommandId.make(metadata.commandId),
       text: outgoingText,
+      ...(groupTargets === undefined ? {} : { groupTargets }),
       attachments,
       context: draft.context,
       modelSelection,

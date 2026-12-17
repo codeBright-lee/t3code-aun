@@ -22289,5 +22289,13 @@
   "e5e4e3625f3809a0": "No phone is authorized.",
   "86b1eb8e3f4fc3a8": "No se pudo crear el código QR. Comprueba que la conexión compartida de AUN esté en línea.",
   "199857f24d65e3e0": "Escanea en Añadir conexión de T3 Code para Android. El código es de un solo uso y caduca en cinco minutos.",
-  "fc151a5ac0540e50": "Escanea para intercambiar AID y conectarte mediante AUN. El teléfono y el host pueden usar redes diferentes."
+  "fc151a5ac0540e50": "Escanea para intercambiar AID y conectarte mediante AUN. El teléfono y el host pueden usar redes diferentes.",
+  "36c75cba1fe0ac68": ["Destinatarios: ", ["count"]],
+  "7c05c3b86745f47f": "Elige al menos un agente",
+  "b623ea08b12f77a7": "Necesita tu respuesta",
+  "5fd3e9d8430ef53c": "En cola",
+  "5d91deb6e6c5cb88": "Listo",
+  "a26d56d1ce7b9eeb": "Elegir agentes",
+  "77023f7e32634912": "Los agentes seleccionados reciben el mensaje del grupo. Cada uno tiene su propia conversación y cola.",
+  "8e63d4a5b2c15de3": "Elige al menos un agente de este grupo."
 }

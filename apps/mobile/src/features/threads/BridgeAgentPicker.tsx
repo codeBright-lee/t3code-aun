@@ -12,7 +12,8 @@ export function BridgeAgentPicker(props: {
   readonly selectedAids: ReadonlyArray<string>;
   readonly onChange: (aids: ReadonlyArray<string>) => void;
   readonly onClose: () => void;
-  readonly onOtherSettings: () => void;
+  readonly onOtherSettings?: () => void;
+  readonly hideAgentIds?: boolean;
 }) {
   const gt = useGT();
   const selected = new Set(props.selectedAids);
@@ -52,9 +53,11 @@ export function BridgeAgentPicker(props: {
                 </View>
                 <View className="min-w-0 flex-1 gap-1">
                   <Text className="text-base font-t3-medium text-foreground">{agent.label}</Text>
-                  <Text className="text-xs text-foreground-muted" selectable>
-                    {agent.aid}
-                  </Text>
+                  {props.hideAgentIds ? null : (
+                    <Text className="text-xs text-foreground-muted" selectable>
+                      {agent.aid}
+                    </Text>
+                  )}
                 </View>
               </Pressable>
             );
@@ -72,7 +75,9 @@ export function BridgeAgentPicker(props: {
             }
           />
         ) : null}
-        <Button label={gt`其它模型和设置`} onPress={props.onOtherSettings} />
+        {props.onOtherSettings ? (
+          <Button label={gt`其它模型和设置`} onPress={props.onOtherSettings} />
+        ) : null}
       </ScreenScrollView>
     </View>
   );

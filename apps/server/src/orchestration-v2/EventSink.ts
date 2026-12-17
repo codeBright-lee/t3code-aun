@@ -218,6 +218,7 @@ export interface EventSinkV2Shape {
     readonly cancelUnsettledEffects?: {
       readonly effectTypes: ReadonlyArray<EffectOutbox.OrchestrationEffectRequestV2["type"]>;
       readonly reason: string;
+      readonly threadIds?: ReadonlyArray<ThreadId>;
     };
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
@@ -883,13 +884,17 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
+          const cancellation = input.cancelUnsettledEffects;
           const cancelledEffectIds =
-            input.cancelUnsettledEffects === undefined
+            cancellation === undefined
               ? []
-              : yield* effectOutbox.cancelUnsettled({
-                  threadId: input.threadId,
-                  ...input.cancelUnsettledEffects,
-                });
+              : (yield* Effect.forEach(cancellation.threadIds ?? [input.threadId], (threadId) =>
+                  effectOutbox.cancelUnsettled({
+                    threadId,
+                    effectTypes: cancellation.effectTypes,
+                    reason: cancellation.reason,
+                  }),
+                )).flat();
           return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
         }),
         (result) =>

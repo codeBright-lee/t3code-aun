@@ -13,6 +13,7 @@ import {
   type ModelSelection,
   type OrchestrationMessageContext,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadGroupMembers,
   type RuntimeMode,
   type ServerConfig,
 } from "@t3tools/contracts";
@@ -38,6 +39,7 @@ const state = vi.hoisted(() => ({
     attachments: [] as DraftComposerImageAttachment[],
     context: undefined as OrchestrationMessageContext | undefined,
     modelSelection: undefined as ModelSelection | undefined,
+    groupTargets: undefined as ReadonlyArray<ThreadId> | undefined,
     runtimeMode: undefined as RuntimeMode | undefined,
   },
   serverConfig: null as ServerConfig | null,
@@ -77,6 +79,7 @@ const state = vi.hoisted(() => ({
     interactionMode: "default",
     runtime: null,
     latestRun: null as unknown,
+    source: { groupMembers: undefined as OrchestrationV2ThreadGroupMembers | undefined },
   },
 }));
 
@@ -262,6 +265,7 @@ beforeEach(() => {
     attachments: [],
     context: undefined,
     modelSelection: undefined,
+    groupTargets: undefined,
     runtimeMode: undefined,
   };
   state.freshPending = false;
@@ -269,6 +273,7 @@ beforeEach(() => {
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
+  state.thread.source.groupMembers = undefined;
   state.projection = null;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
@@ -292,6 +297,46 @@ beforeEach(() => {
 });
 
 describe("mobile task permissions", () => {
+  it("snapshots group recipients into the outbox and keeps later selection changes separate", async () => {
+    state.grantedEnvironments.add("secondary");
+    const members = ["workbuddy", "qwen"].map((name) => ({
+      threadId: ThreadId.make(name),
+      label: name,
+      modelSelection: { instanceId: ProviderInstanceId.make(`bridge_${name}`), model: "default" },
+    }));
+    state.thread.source.groupMembers = members;
+    const targets = [members[0]!.threadId];
+    state.draft.groupTargets = targets;
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    expect(await composer.onSendMessage()).toBe("message");
+    targets.splice(0, 1, members[1]!.threadId);
+    expect(state.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Keep my draft",
+        groupTargets: [members[0]!.threadId],
+      }),
+    );
+  });
+
+  it("blocks an empty group selection without clearing or broadcasting the draft", async () => {
+    state.grantedEnvironments.add("secondary");
+    state.thread.source.groupMembers = [
+      {
+        threadId: ThreadId.make("workbuddy"),
+        label: "Workbuddy",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("bridge_workbuddy"),
+          model: "default",
+        },
+      },
+    ];
+    state.draft.groupTargets = [];
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    expect(await composer.onSendMessage()).toBeNull();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
+  });
+
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);

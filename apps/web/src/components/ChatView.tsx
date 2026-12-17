@@ -40,6 +40,8 @@ import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
+import { ThreadGroupMembers, ThreadGroupRecipients } from "./chat/ThreadGroupMembers";
+import { readBridgeAgentCatalog } from "@t3tools/client-runtime/bridge-agent-selection";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
@@ -89,9 +91,9 @@ import {
   type ModelSelection,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
+  ThreadId,
   type ServerProvider,
   type ScopedThreadRef,
-  type ThreadId,
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
@@ -491,6 +493,7 @@ type ChatViewProps =
     };
 
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
+const GroupRecipientsSchema = Schema.NullOr(Schema.Array(ThreadId));
 
 const ignoreComposerFocus = () => {};
 
@@ -2793,6 +2796,25 @@ export default function ChatView(props: ChatViewProps) {
   const pendingHandoffSelection =
     (composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
     activeThread?.modelSelection;
+  const savedGroupMembers = activeThread?.source.groupMembers;
+  const bridgeCatalog = readBridgeAgentCatalog(settings);
+  const draftGroupMembers =
+    isLocalDraftThread &&
+    bridgeCatalog !== null &&
+    pendingHandoffSelection?.instanceId === bridgeCatalog?.instanceId &&
+    serverConfig?.environment.capabilities.independentThreadGroups === true
+      ? bridgeCatalog.agents.map((agent) => ({
+          threadId: ThreadId.make(`${threadId}:member:${agent.instanceId}`),
+          label: agent.label,
+          modelSelection: { instanceId: agent.instanceId, model: "default" },
+        }))
+      : undefined;
+  const groupMembers = savedGroupMembers ?? draftGroupMembers;
+  const [groupSelection, changeGroupTargets] = useLocalStorage<
+    ReadonlyArray<ThreadId> | null,
+    ReadonlyArray<string> | null
+  >(`t3code:group-recipients:${routeThreadKey}`, null, GroupRecipientsSchema);
+  const groupTargets = groupSelection ?? savedGroupMembers?.map((member) => member.threadId) ?? [];
   const pendingHandoffSelectionUsable = providerInstanceEntries.some(
     (entry) =>
       entry.instanceId === pendingHandoffSelection?.instanceId &&
@@ -3299,6 +3321,8 @@ export default function ChatView(props: ChatViewProps) {
     draftId,
     draftThread,
     activeThread,
+    threadGroup:
+      groupMembers === undefined ? null : { members: groupMembers, targets: groupTargets },
     activeThreadKey,
     activeThreadBranch,
     activeProject,
@@ -3828,7 +3852,11 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
-              className="relative flex min-h-0 flex-1 flex-col bg-background"
+              className={
+                savedGroupMembers === undefined
+                  ? "relative flex min-h-0 flex-1 flex-col bg-background"
+                  : "relative flex h-28 min-h-0 shrink-0 flex-col bg-background"
+              }
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
@@ -3932,7 +3960,9 @@ export default function ChatView(props: ChatViewProps) {
                   anchorMessageId={timelineAnchorMessageId}
                   onAnchorReady={onTimelineAnchorReadyStable}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                  contentInsetEndAdjustment={composerTimelineInset}
+                  contentInsetEndAdjustment={
+                    savedGroupMembers === undefined ? composerTimelineInset : 0
+                  }
                   liveFollowEnabled={timelineLiveFollowEnabled}
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
@@ -3946,7 +3976,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
+              {savedGroupMembers === undefined && showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
@@ -3954,6 +3984,14 @@ export default function ChatView(props: ChatViewProps) {
                 />
               )}
             </div>
+
+            {savedGroupMembers === undefined ? null : (
+              <ThreadGroupMembers
+                parentRef={routeThreadRef}
+                members={savedGroupMembers}
+                parentPanel={sideChatParentPanel}
+              />
+            )}
 
             <div
               {...workspaceAreaProps(
@@ -3968,9 +4006,11 @@ export default function ChatView(props: ChatViewProps) {
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
               className={
-                isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
+                savedGroupMembers !== undefined
+                  ? "pointer-events-none relative z-20 shrink-0 pt-1.5 sm:pt-2"
+                  : isDraftHeroState
+                    ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
+                    : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
@@ -4005,7 +4045,9 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
-                    <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {savedGroupMembers === undefined ? (
+                      <ChildThreadApprovals threadRef={activeThreadRef} />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4013,6 +4055,14 @@ export default function ChatView(props: ChatViewProps) {
                           aria-busy={queuedRunEdit.isSaving}
                         >
                           <div className="relative z-10">
+                            {groupMembers === undefined ? null : (
+                              <ThreadGroupRecipients
+                                members={groupMembers}
+                                targets={groupTargets}
+                                onChange={changeGroupTargets}
+                                disabled={!canOperateThread || isSendBusy}
+                              />
+                            )}
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar
                                 provider={selectedProviderEntry ?? null}

@@ -22153,5 +22153,13 @@
   "e5e4e3625f3809a0": "No phone is authorized.",
   "86b1eb8e3f4fc3a8": "Det gick inte att skapa QR-koden. Kontrollera att AUN-delningen är online.",
   "199857f24d65e3e0": "Skanna på skärmen Lägg till anslutning i T3 Code för Android. Koden kan användas en gång och upphör efter fem minuter.",
-  "fc151a5ac0540e50": "Skanna för att utbyta AID och ansluta via AUN. Telefonen och värden kan använda olika nätverk."
+  "fc151a5ac0540e50": "Skanna för att utbyta AID och ansluta via AUN. Telefonen och värden kan använda olika nätverk.",
+  "36c75cba1fe0ac68": ["Mottagare: ", ["count"]],
+  "7c05c3b86745f47f": "Välj minst en agent",
+  "b623ea08b12f77a7": "Behöver ditt svar",
+  "5fd3e9d8430ef53c": "I kö",
+  "5d91deb6e6c5cb88": "Redo",
+  "a26d56d1ce7b9eeb": "Välj agenter",
+  "77023f7e32634912": "De valda agenterna får gruppmeddelandet. Varje agent har en egen konversation och kö.",
+  "8e63d4a5b2c15de3": "Välj minst en agent i den här gruppen."
 }

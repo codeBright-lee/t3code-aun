@@ -22,6 +22,7 @@ import {
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import { snapshotThreadGroupSend, type ThreadGroupSendSnapshot } from "./threadGroupSend";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
@@ -224,6 +225,7 @@ interface ComposerSendInput {
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
+  readonly threadGroup: ThreadGroupSendSnapshot | null;
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
   readonly activeProject: EnvironmentProject | null;
@@ -329,6 +331,7 @@ export function useComposerSend(input: ComposerSendInput) {
     draftId,
     draftThread,
     activeThread,
+    threadGroup,
     activeThreadKey,
     activeThreadBranch,
     activeProject,
@@ -481,6 +484,35 @@ export function useComposerSend(input: ComposerSendInput) {
     let sendCtx = detachedOverride
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
+    let groupSnapshot: ThreadGroupSendSnapshot | null = null;
+    if (
+      threadGroup !== null &&
+      (!isLocalDraftThread || sendCtx?.selectedModelSelection.instanceId === "bridge_all")
+    ) {
+      try {
+        groupSnapshot = snapshotThreadGroupSend(
+          isLocalDraftThread
+            ? threadGroup.members.filter((member) => threadGroup.targets.includes(member.threadId))
+            : threadGroup.members,
+          threadGroup.targets,
+        );
+      } catch {
+        if (activeThread)
+          setThreadError(activeThread.id, m(msg("Choose at least one Agent in this group.")));
+        return;
+      }
+    }
+    if (
+      groupSnapshot === null &&
+      isLocalDraftThread &&
+      sendCtx?.selectedModelSelection.instanceId === "bridge_all" &&
+      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+        .independentThreadGroups === true
+    ) {
+      if (activeThread)
+        setThreadError(activeThread.id, m(msg("Choose at least one Agent in this group.")));
+      return;
+    }
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
@@ -1566,7 +1598,7 @@ export function useComposerSend(input: ComposerSendInput) {
       failure = turnAttachmentsResult;
     }
 
-    if (failure === null && compactBeforeSend) {
+    if (failure === null && compactBeforeSend && groupSnapshot === null) {
       const compactResult = await startThreadTurn({
         environmentId,
         input: {
@@ -1605,6 +1637,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
+                      ...(groupSnapshot === null ? {} : { groupMembers: groupSnapshot.members }),
                     },
                   }
                 : {}),
@@ -1649,6 +1682,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
+          ...(groupSnapshot === null ? {} : { groupTargets: groupSnapshot.targets }),
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
@@ -1686,6 +1720,7 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (groupSnapshot !== null && isCurrentRouteThread()) resetLocalDispatch();
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

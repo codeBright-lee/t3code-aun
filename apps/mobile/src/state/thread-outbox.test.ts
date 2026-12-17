@@ -112,6 +112,27 @@ function queuedMessage(input: {
 }
 
 describe("thread outbox", () => {
+  it("retains group membership and exact member targets through an offline queue round trip", () => {
+    const member = {
+      threadId: ThreadId.make("member"),
+      label: "Workbuddy",
+      modelSelection: { instanceId: ProviderInstanceId.make("bridge_workbuddy"), model: "default" },
+    };
+    const message: QueuedThreadMessage = {
+      ...queuedMessage({ messageId: "group-message", createdAt: "2026-12-16T00:00:00Z" }),
+      groupTargets: [member.threadId],
+      creation: {
+        projectId: ProjectId.make("project"),
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        groupMembers: [member],
+      },
+    };
+    expect(
+      decodeQueuedThreadMessage(JSON.parse(JSON.stringify(encodeQueuedThreadMessage(message)))),
+    ).toEqual(message);
+  });
   it("retains structured context through a persisted offline queue round trip", () => {
     const message: QueuedThreadMessage = {
       ...queuedMessage({ messageId: "context-message", createdAt: "2026-09-06T12:00:00.000Z" }),

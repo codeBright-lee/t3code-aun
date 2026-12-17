@@ -2326,6 +2326,9 @@ export const layerWsRpc = (
                     Effect.flatMap((workspaceStrategy) =>
                       ThreadMessageIntake.launchThread({
                         commandId: input.commandId,
+                        ...(input.groupMembers === undefined
+                          ? {}
+                          : { groupMembers: input.groupMembers }),
                         ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
                         ...(input.reuseExistingThread === undefined
                           ? {}
@@ -2347,6 +2350,9 @@ export const layerWsRpc = (
                                   ? {}
                                   : { messageId: input.initialMessage.messageId }),
                                 text: input.initialMessage.text,
+                                ...(input.initialMessage.groupTargets === undefined
+                                  ? {}
+                                  : { groupTargets: input.initialMessage.groupTargets }),
                                 attachments: input.initialMessage.attachments,
                                 ...(input.initialMessage.context === undefined
                                   ? {}

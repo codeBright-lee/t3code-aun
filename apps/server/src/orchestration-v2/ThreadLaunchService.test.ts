@@ -171,12 +171,16 @@ interface HarnessOptions {
 function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
+  const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      serverSettingsLayer: layerServerSettings,
+    },
   );
-  const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
   const layerThreadManagement = ThreadManagement.layer.pipe(
     Layer.provide(layerOrchestrator),
@@ -530,6 +534,100 @@ it.effect(
       assert.isNull(result.threadId);
       assert.equal(result.task.threadId, threadId);
     }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
+  },
+);
+
+it.effect(
+  "launches and resumes an independent group without creating a parent provider run",
+  () => {
+    const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const groupMembers = [
+        { threadId: ThreadId.make("thread:group:codex"), label: "Codex", modelSelection },
+        {
+          threadId: ThreadId.make("thread:group:claude"),
+          label: "Claude",
+          modelSelection: claudeModelSelection,
+        },
+      ];
+      const input = {
+        ...launchInput({
+          command: "command:launch-group",
+          thread: "thread:launch-group",
+          message: "Create an icon",
+        }),
+        groupMembers,
+        initialMessage: {
+          messageId: MessageId.make("message:group-initial"),
+          text: "Create an icon",
+          attachments: [],
+          groupTargets: groupMembers.map((member) => member.threadId),
+        },
+      };
+      const first = yield* launches.launch(input);
+      const resumed = yield* launches.launch(input);
+      assert.equal(resumed.threadId, first.threadId);
+      assert.isTrue(resumed.resumed);
+      assert.lengthOf(first.projection.runs, 0);
+      assert.deepEqual(
+        first.projection.messages[0]?.groupDeliveries?.map((delivery) => delivery.status),
+        ["accepted", "accepted"],
+      );
+      const listed = yield* threads.listProjectThreads({ projectId, includeSubagents: false });
+      assert.deepEqual(
+        listed.map((thread) => thread.id),
+        [first.threadId],
+      );
+      for (const member of groupMembers) {
+        const child = yield* threads.getThreadProjection(member.threadId);
+        assert.lengthOf(child.runs, 1);
+        assert.deepEqual(child.runs[0]?.workspacePreparation, { type: "root" });
+      }
+      yield* settings.updateSettings({
+        projectSettingsOverrides: {
+          [projectId]: { providerInstances: { [modelSelection.instanceId]: { enabled: false } } },
+        },
+      });
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:group-partial"),
+        threadId: first.threadId,
+        messageId: MessageId.make("message:group-partial"),
+        text: "Use blue",
+        attachments: [],
+        groupTargets: groupMembers.map((member) => member.threadId),
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const group = yield* threads.getThreadProjection(first.threadId);
+      assert.deepEqual(
+        group.messages[1]?.groupDeliveries?.map((delivery) => delivery.status),
+        ["failed", "accepted"],
+      );
+      assert.lengthOf((yield* threads.getThreadProjection(groupMembers[0]!.threadId)).runs, 1);
+      assert.lengthOf((yield* threads.getThreadProjection(groupMembers[1]!.threadId)).runs, 2);
+      const partial = yield* launches.launch({
+        ...input,
+        commandId: CommandId.make("command:launch-partial-group"),
+        threadId: ThreadId.make("thread:partial-group"),
+        groupMembers: groupMembers.map((member) => ({
+          ...member,
+          threadId: ThreadId.make(`${member.threadId}:partial`),
+        })),
+        initialMessage: {
+          ...input.initialMessage,
+          groupTargets: groupMembers.map((member) => ThreadId.make(`${member.threadId}:partial`)),
+        },
+      });
+      assert.deepEqual(
+        partial.projection.messages[0]?.groupDeliveries?.map((delivery) => delivery.status),
+        ["failed", "accepted"],
+      );
+    }).pipe(Effect.provide(harness.layer));
   },
 );
 

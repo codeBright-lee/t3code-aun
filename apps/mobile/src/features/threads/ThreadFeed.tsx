@@ -1,4 +1,5 @@
 import { BridgeAgentReplyCards } from "./BridgeAgentReplyCards";
+import { BridgeThreadGroupCards } from "./BridgeThreadGroupCards";
 import {
   readBridgeAgentCatalog,
   readBridgeAgentPrompt,
@@ -88,7 +89,7 @@ import {
   type ChatImageAttachment,
   type EnvironmentId,
   isThreadMoveMessage,
-  type MessageId,
+  MessageId,
   type OrchestrationV2ProjectedTurnItem,
   type RunId,
   type ScheduledTaskId,
@@ -4495,6 +4496,53 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             workspaceRoot: props.workspaceRoot,
             workflowOpening,
           })}
+          {bridgeThread?.source.groupMembers !== undefined &&
+          info.item.type === "message" &&
+          info.item.message.projectedItem?.item.type === "user_message" &&
+          info.item.message.projectedItem.item.groupTargets !== undefined ? (
+            <BridgeThreadGroupCards
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              messageId={info.item.message.id}
+              members={bridgeThread.source.groupMembers}
+              targets={info.item.message.projectedItem.item.groupTargets}
+              renderReply={(text, threadId, attachments) => (
+                <View className="gap-2">
+                  {text.trim().length > 0 ? (
+                    <MarkdownImageAvailableWidthContext value={markdownContentWidth - 28}>
+                      <AssistantMarkdownContent
+                        markdown={text}
+                        environmentId={props.environmentId}
+                        markdownStyles={markdownStyles.assistant}
+                        linkHandlers={markdownLinkHandlers}
+                        renderImage={renderMarkdownImage}
+                        skills={props.skills}
+                      />
+                    </MarkdownImageAvailableWidthContext>
+                  ) : null}
+                  <UserMessageMedia
+                    messageId={MessageId.make(info.item.id)}
+                    environmentId={props.environmentId}
+                    attachments={attachments.filter(isMediaAttachment)}
+                    pendingAttachments={[]}
+                    maxWidth={markdownContentWidth - 28}
+                    onPressPreview={onPressPreview}
+                    onPlaybackStart={onInlinePlaybackStart}
+                  />
+                  {attachments.filter(isFileAttachment).map((attachment) => (
+                    <MessageAttachmentFile
+                      key={`${threadId}:${attachment.id}`}
+                      environmentId={props.environmentId}
+                      attachment={attachment}
+                      onPressPreview={onPressPreview}
+                      onPlaybackStart={onInlinePlaybackStart}
+                      standaloneFile
+                    />
+                  ))}
+                </View>
+              )}
+            />
+          ) : null}
           {props.worktreeSetup && info.index === setupAnchorIndex ? (
             <WorktreeSetupCard
               key={props.threadId}

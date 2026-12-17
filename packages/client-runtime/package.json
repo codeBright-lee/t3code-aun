@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./bridge-agent-selection": {
+      "types": "./src/bridgeAgentSelection.ts",
+      "default": "./src/bridgeAgentSelection.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"

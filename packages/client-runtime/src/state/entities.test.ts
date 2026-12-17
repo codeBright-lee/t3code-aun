@@ -7,6 +7,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -22,6 +23,18 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
+  it("preserves group members when presenting a thread shell", () => {
+    const groupMembers = [
+      {
+        threadId: ThreadId.make("group:member"),
+        label: "Workbuddy",
+        modelSelection: v2ThreadShell.modelSelection,
+      },
+    ];
+    const shell = presentThreadShell(environmentId, { ...v2ThreadShell, groupMembers });
+    expect(shell.groupMembers).toBe(groupMembers);
+  });
+
   it("stops showing the branch pull request once it is unlinked", () => {
     const branchPullRequest = {
       projectId: v2ThreadShell.projectId,

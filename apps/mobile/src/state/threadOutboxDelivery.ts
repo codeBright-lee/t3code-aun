@@ -1022,6 +1022,9 @@ export function createThreadOutboxDelivery(): {
           attachments: prepared.attachments,
         },
         modelSelection: sendSettings.modelSelection,
+        ...(queuedMessage.groupTargets === undefined
+          ? {}
+          : { groupTargets: queuedMessage.groupTargets }),
         titleSeed: deriveThreadTitleSeed(
           { text: bridgeAgentMessageText(queuedMessage), attachments: queuedMessage.attachments },
           m,
@@ -1202,6 +1205,10 @@ export function createThreadOutboxDelivery(): {
             prepared.attachments,
           ),
         ),
+        ...(queuedMessage.groupTargets === undefined
+          ? {}
+          : { groupTargets: queuedMessage.groupTargets }),
+        ...(creation.groupMembers === undefined ? {} : { groupMembers: creation.groupMembers }),
         uploadedAttachments: prepared.attachments,
         modelSelection: sendSettings.modelSelection,
         runtimeMode: sendSettings.runtimeMode,

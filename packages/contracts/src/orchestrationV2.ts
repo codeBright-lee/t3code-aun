@@ -232,7 +232,7 @@ export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
-  relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
+  relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent", "group_member"])),
   rootThreadId: ThreadId,
   sideChat: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
@@ -246,8 +246,37 @@ export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLin
  */
 export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
   lineage.relationshipToParent !== "subagent" &&
+  lineage.relationshipToParent !== "group_member" &&
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
+
+export const OrchestrationV2ThreadGroupMembers = Schema.Array(
+  Schema.Struct({
+    threadId: ThreadId,
+    label: TrimmedNonEmptyString,
+    modelSelection: ModelSelection,
+  }),
+).check(Schema.isMinLength(1), Schema.isMaxLength(32));
+export type OrchestrationV2ThreadGroupMembers = typeof OrchestrationV2ThreadGroupMembers.Type;
+
+export const deriveGroupMemberMessageId = (messageId: MessageId, threadId: ThreadId): MessageId =>
+  MessageId.make(`group:${encodeURIComponent(messageId)}:${encodeURIComponent(threadId)}`);
+
+const OrchestrationV2GroupTargets = Schema.Array(ThreadId).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(32),
+);
+
+export const OrchestrationV2GroupDelivery = Schema.Union([
+  Schema.Struct({ threadId: ThreadId, messageId: MessageId, status: Schema.Literal("accepted") }),
+  Schema.Struct({
+    threadId: ThreadId,
+    messageId: MessageId,
+    status: Schema.Literal("failed"),
+    error: Schema.String,
+  }),
+]);
+export type OrchestrationV2GroupDelivery = typeof OrchestrationV2GroupDelivery.Type;
 
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
@@ -566,6 +595,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
+  groupMembers: Schema.optional(OrchestrationV2ThreadGroupMembers),
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -1604,6 +1634,8 @@ export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpire
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
+  groupTargets: Schema.optional(OrchestrationV2GroupTargets),
+  groupDeliveries: Schema.optional(Schema.Array(OrchestrationV2GroupDelivery)),
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
@@ -2023,6 +2055,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
+    groupTargets: Schema.optional(OrchestrationV2GroupTargets),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -2527,6 +2560,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,
+  groupMembers: Schema.optional(OrchestrationV2ThreadGroupMembers),
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -2942,6 +2976,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
+    groupTargets: Schema.optional(OrchestrationV2GroupTargets),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -3448,6 +3483,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
+    groupMembers: Schema.optional(OrchestrationV2ThreadGroupMembers),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     threadId: ThreadId,
@@ -3482,6 +3518,7 @@ export const OrchestrationV2Command = Schema.Union([
      */
     initialMessage: Schema.optional(
       Schema.Struct({
+        groupTargets: Schema.optional(OrchestrationV2GroupTargets),
         messageId: MessageId,
         text: Schema.String,
         attachments: Schema.Array(ChatAttachment),
@@ -3749,6 +3786,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
+    groupTargets: Schema.optional(OrchestrationV2GroupTargets),
     notification: Schema.optional(OrchestrationV2Notification),
     /** Sends this pending guest message; the server uses the guest's text, not `text`. */
     guestMessageId: Schema.optional(GuestMessageId),
@@ -4363,6 +4401,7 @@ export const OrchestrationV2ArchivedShellSnapshot = Schema.Struct({
 export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2ArchivedShellSnapshot.Type;
 
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
+  groupMembers: Schema.optional(OrchestrationV2ThreadGroupMembers),
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),
@@ -4376,6 +4415,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   initialMessage: Schema.optional(
     Schema.Struct({
+      groupTargets: Schema.optional(OrchestrationV2GroupTargets),
       messageId: Schema.optional(MessageId),
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),

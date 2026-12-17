@@ -14,6 +14,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ProviderThreadNativeMetadata,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadGroupMembers,
   type ProviderDriverKind,
   type ProviderInteractionMode,
   type ThreadToolOverrides,
@@ -92,6 +93,7 @@ export type ThreadLaunchWorkspaceStrategy =
     };
 
 export interface ThreadLaunchInitialMessage {
+  readonly groupTargets?: ReadonlyArray<ThreadId>;
   readonly messageId?: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
@@ -103,6 +105,7 @@ export interface ThreadLaunchInitialMessage {
 }
 
 export interface ThreadLaunchInput {
+  readonly groupMembers?: OrchestrationV2ThreadGroupMembers;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
@@ -1496,11 +1499,13 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
-      yield* threads.assertProviderInstanceEnabled({
-        projectId: input.projectId,
-        commandId: input.commandId,
-        instanceId: input.modelSelection.instanceId,
-      });
+      if (input.groupMembers === undefined) {
+        yield* threads.assertProviderInstanceEnabled({
+          projectId: input.projectId,
+          commandId: input.commandId,
+          instanceId: input.modelSelection.instanceId,
+        });
+      }
       return yield* Effect.gen(function* () {
         // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
         const reusableLaunchReceipt =
@@ -1568,6 +1573,9 @@ const make = Effect.gen(function* () {
                     .message({ threadId: candidateThreadId, ordinal: 1 })
                     .pipe(Effect.mapError(mapError(input, "dispatch-message", candidateThreadId)))),
                 text: input.initialMessage.text,
+                ...(input.initialMessage.groupTargets === undefined
+                  ? {}
+                  : { groupTargets: input.initialMessage.groupTargets }),
                 ...(input.initialMessage.scheduledTaskId === undefined
                   ? {}
                   : { scheduledTaskId: input.initialMessage.scheduledTaskId }),
@@ -1595,6 +1603,7 @@ const make = Effect.gen(function* () {
                 threadId: candidateThreadId,
                 projectId: input.projectId,
                 title: input.title,
+                ...(input.groupMembers === undefined ? {} : { groupMembers: input.groupMembers }),
                 ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
                 modelSelection: input.modelSelection,
                 runtimeMode: input.runtimeMode,
@@ -1635,6 +1644,52 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)));
         if (committedThread?.projectId !== input.projectId) {
           return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
+        }
+        if (committedThread.groupMembers !== undefined) {
+          let accepted = claimed;
+          if (
+            initialMessage !== undefined &&
+            !claimed.storedEvents.some(
+              ({ event }) =>
+                event.type === "message.updated" &&
+                event.threadId === threadId &&
+                event.payload.id === initialMessage.messageId,
+            )
+          ) {
+            accepted = yield* threads
+              .dispatch({
+                ...initialMessage,
+                type: "message.dispatch",
+                threadId,
+                commandId: CommandId.make(`${input.commandId}:initial-message`),
+                dispatchMode: { type: "defer_start", workspaceStrategy },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              })
+              .pipe(Effect.mapError(mapError(input, "dispatch-message", threadId)));
+          }
+          yield* Effect.forEach(
+            accepted.storedEvents,
+            ({ event }) => {
+              if (event.type !== "run.created" || event.payload.status !== "preparing")
+                return Effect.void;
+              return prepareRun({
+                commandId: CommandId.make(`${input.commandId}:member:${event.threadId}`),
+                threadId: event.threadId,
+                runId: event.payload.id,
+              });
+            },
+            { concurrency: "unbounded", discard: true },
+          );
+          const projection = yield* threads
+            .getThreadProjection(threadId)
+            .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
+          return {
+            threadId,
+            projection,
+            resumed: accepted.replayed === true,
+            ...(initialMessage === undefined ? {} : { sequence: accepted.sequence }),
+          };
         }
         let runId: RunId | null = null;
         let messageSequence: number | undefined;

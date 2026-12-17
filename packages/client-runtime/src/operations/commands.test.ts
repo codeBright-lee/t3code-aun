@@ -310,6 +310,71 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
+  it.effect("preserves group membership and target snapshots across launch and queued sends", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [], launches });
+      const members = [
+        {
+          threadId: ThreadId.make("member-a"),
+          label: "A",
+          modelSelection: v2Projection.thread.modelSelection,
+        },
+        {
+          threadId: ThreadId.make("member-b"),
+          label: "B",
+          modelSelection: v2Projection.thread.modelSelection,
+        },
+      ];
+      const base = {
+        threadId: v2ThreadId,
+        message: {
+          messageId: MessageId.make("group-message"),
+          role: "user" as const,
+          text: "Generate",
+          attachments: [],
+        },
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      yield* startThreadTurn({
+        ...base,
+        commandId: CommandId.make("group-launch"),
+        groupTargets: [members[1]!.threadId],
+        bootstrap: {
+          createThread: {
+            projectId: ProjectId.make("project-1"),
+            title: "Group",
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt: "2026-06-20T00:00:00.000Z",
+            groupMembers: members,
+          },
+        },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      expect(launches[0]).toMatchObject({
+        groupMembers: members,
+        initialMessage: { groupTargets: [members[1]!.threadId] },
+      });
+      for (const dispatchMode of ["auto", "queue", "start"] as const) {
+        yield* startThreadTurn({
+          ...base,
+          commandId: CommandId.make(`group-${dispatchMode}`),
+          groupTargets: [members[0]!.threadId],
+          dispatchMode,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        expect(commands.at(-1)).toMatchObject({
+          type: "message.dispatch",
+          groupTargets: [members[0]!.threadId],
+        });
+      }
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("sends title seed and delivery intent without fetching the full projection", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];

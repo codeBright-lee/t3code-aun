@@ -6,6 +6,7 @@ import {
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationMessageContext,
+  type OrchestrationV2ThreadGroupMembers,
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -29,6 +30,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly messageId: string;
   readonly createdAt: string;
   readonly text: string;
+  readonly groupTargets?: ReadonlyArray<ThreadId>;
+  readonly groupMembers?: OrchestrationV2ThreadGroupMembers;
   readonly titleText?: string;
   readonly context?: OrchestrationMessageContext;
   readonly uploadedAttachments: ReadonlyArray<UploadedMobileAttachment | ChatAttachment>;
@@ -67,12 +70,14 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
       ...(spec.context ? { context: spec.context } : {}),
       attachments: spec.uploadedAttachments,
     },
+    ...(spec.groupTargets === undefined ? {} : { groupTargets: spec.groupTargets }),
     modelSelection: spec.modelSelection,
     titleSeed: title,
     runtimeMode: spec.runtimeMode,
     interactionMode: spec.interactionMode,
     bootstrap: {
       createThread: {
+        ...(spec.groupMembers === undefined ? {} : { groupMembers: spec.groupMembers }),
         projectId: spec.projectId,
         title,
         modelSelection: spec.modelSelection,

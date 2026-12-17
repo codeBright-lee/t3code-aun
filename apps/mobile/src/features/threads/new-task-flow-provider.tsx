@@ -1,4 +1,5 @@
 import { bridgeAgentPrompt, readBridgeAgentCatalog } from "./bridge-agent-selection";
+import { bridgeAgentGroup } from "./bridge-agent-group";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
@@ -825,17 +826,30 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    const group =
+      selectedEnvironmentServerConfig?.environment.capabilities.independentThreadGroups === true
+        ? bridgeAgentGroup(
+            readBridgeAgentCatalog(selectedEnvironmentServerConfig?.settings),
+            draftModelSelection,
+            draft.bridgePeerAids,
+            ThreadId.make(metadata.threadId),
+            text,
+          )
+        : null;
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
       messageId: MessageId.make(metadata.messageId),
       commandId: CommandId.make(metadata.commandId),
-      text: bridgeAgentPrompt(
-        readBridgeAgentCatalog(selectedEnvironmentServerConfig?.settings),
-        draftModelSelection,
-        draft.bridgePeerAids,
-        text,
-      ),
+      text:
+        group?.text ??
+        bridgeAgentPrompt(
+          readBridgeAgentCatalog(selectedEnvironmentServerConfig?.settings),
+          draftModelSelection,
+          draft.bridgePeerAids,
+          text,
+        ),
+      ...(group ? { groupTargets: group.groupTargets } : {}),
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
@@ -846,6 +860,7 @@ export function NewTaskFlowProvider(
       ),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       creation: {
+        ...(group ? { groupMembers: group.groupMembers } : {}),
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,

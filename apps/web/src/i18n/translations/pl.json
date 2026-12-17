@@ -23897,5 +23897,13 @@
   "e5e4e3625f3809a0": "No phone is authorized.",
   "86b1eb8e3f4fc3a8": "Nie udało się utworzyć kodu QR. Sprawdź, czy udostępnianie przez AUN jest online.",
   "199857f24d65e3e0": "Zeskanuj na ekranie Dodaj połączenie w T3 Code na Androidzie. Kod jest jednorazowy i wygasa po pięciu minutach.",
-  "fc151a5ac0540e50": "Zeskanuj, aby wymienić AID i połączyć się przez AUN. Telefon i host mogą korzystać z różnych sieci."
+  "fc151a5ac0540e50": "Zeskanuj, aby wymienić AID i połączyć się przez AUN. Telefon i host mogą korzystać z różnych sieci.",
+  "36c75cba1fe0ac68": ["Odbiorcy: ", ["count"]],
+  "7c05c3b86745f47f": "Wybierz co najmniej jednego agenta",
+  "b623ea08b12f77a7": "Wymaga Twojej odpowiedzi",
+  "5fd3e9d8430ef53c": "W kolejce",
+  "5d91deb6e6c5cb88": "Gotowy",
+  "a26d56d1ce7b9eeb": "Wybierz agentów",
+  "77023f7e32634912": "Wybrani agenci otrzymują wiadomość grupową. Każdy ma własną rozmowę i kolejkę.",
+  "8e63d4a5b2c15de3": "Wybierz co najmniej jednego agenta w tej grupie."
 }

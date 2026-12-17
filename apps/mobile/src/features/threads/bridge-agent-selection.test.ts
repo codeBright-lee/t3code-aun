@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   readBridgeAgentCatalog,
   bridgeAgentPrompt,
@@ -8,6 +8,12 @@ import {
   selectedBridgeAgentAids,
   bridgeAgentSelectionBadge,
 } from "./bridge-agent-selection";
+
+import {
+  bridgeAgentGroup,
+  bridgeGroupTargets,
+  prepareBridgeGroupMessage,
+} from "./bridge-agent-group";
 
 const peers = ["doubao246.agentid.cn", "qw246.agentid.cn"];
 const instance = (args: string[], displayName: string) => ({
@@ -30,6 +36,24 @@ const settings = {
 const selection = { instanceId: ProviderInstanceId.make("bridge_all"), model: "default" };
 
 describe("共享桌面多 Agent", () => {
+  it("保存独立成员身份和发送目标，不把正文变成路由指令", () => {
+    const catalog = readBridgeAgentCatalog(settings)!;
+    const group = bridgeAgentGroup(catalog, selection, peers, ThreadId.make("group"), "正文");
+    expect(group?.text).toBe("正文");
+    expect(group?.groupMembers.map((member) => member.modelSelection.instanceId)).toEqual([
+      "bridge_doubao",
+      "bridge_qwen",
+    ]);
+    expect(group?.groupTargets).toEqual(group!.groupMembers.map((member) => member.threadId));
+    expect(bridgeGroupTargets(group!.groupMembers, [group!.groupMembers[0]!.threadId])).toEqual([
+      group!.groupMembers[0]!.threadId,
+    ]);
+    expect(() => bridgeGroupTargets(group!.groupMembers, [ThreadId.make("other")])).toThrow();
+    expect(() => bridgeGroupTargets(group!.groupMembers, [])).toThrow();
+    expect(() =>
+      bridgeAgentGroup(catalog, selection, ["removed.agentid.cn"], ThreadId.make("group"), "正文"),
+    ).toThrow();
+  });
   it("只从真实 ACP 参数读取成员，不按显示名猜测路由", () => {
     expect(
       readBridgeAgentCatalog(settings)?.agents.map(({ aid, label }) => ({ aid, label })),
@@ -67,6 +91,24 @@ describe("共享桌面多 Agent", () => {
     expect(bridgeAgentPrompt(catalog, selection, peers, `/to ${peers[0]}\n正文`)).toBe(
       `/to ${peers.join(",")}\n正文`,
     );
+  });
+  it("为群组保留原文并把无效收件人作为发送错误返回", () => {
+    const catalog = readBridgeAgentCatalog(settings)!;
+    const group = bridgeAgentGroup(catalog, selection, peers, ThreadId.make("group"), "正文");
+    expect(
+      prepareBridgeGroupMessage(catalog, selection, peers, "正文", group!.groupMembers, [
+        group!.groupMembers[0]!.threadId,
+      ]),
+    ).toEqual({
+      _tag: "Success",
+      outgoingText: "正文",
+      groupTargets: [group!.groupMembers[0]!.threadId],
+    });
+    expect(
+      prepareBridgeGroupMessage(catalog, selection, peers, "正文", group!.groupMembers, [
+        ThreadId.make("removed-member"),
+      ])._tag,
+    ).toBe("Failure");
   });
   it("重开会话时恢复上轮子集，不扩大为全部 Agent", () => {
     const catalog = readBridgeAgentCatalog(settings)!;

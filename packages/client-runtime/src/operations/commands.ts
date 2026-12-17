@@ -14,6 +14,7 @@ import {
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
+  type OrchestrationV2ThreadGroupMembers,
   type OrchestrationV2CreationSource,
   type PlanId,
   type ProjectId,
@@ -95,6 +96,7 @@ export interface DeleteProjectInput extends CommandMetadata {
 }
 
 export interface CreateThreadInput extends CommandMetadata {
+  readonly groupMembers?: OrchestrationV2ThreadGroupMembers;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -177,6 +179,7 @@ export interface SetThreadToolOverridesInput extends ThreadCommandInput {
 
 interface StartThreadBootstrap {
   readonly createThread?: {
+    readonly groupMembers?: OrchestrationV2ThreadGroupMembers;
     readonly projectId: ProjectId;
     readonly title: string;
     readonly modelSelection: ModelSelection;
@@ -199,6 +202,7 @@ interface StartThreadBootstrap {
 }
 
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly groupTargets?: ReadonlyArray<ThreadId>;
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
     readonly messageId: MessageId;
@@ -533,6 +537,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
 ) {
   return yield* dispatch({
     type: "thread.create",
+    ...(input.groupMembers === undefined ? {} : { groupMembers: input.groupMembers }),
     commandId: yield* allocateCommandId(input),
     createdBy: "user",
     creationSource: input.creationSource ?? "web",
@@ -866,6 +871,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
                 : { branch: bootstrap.branch }),
             };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
+      ...(bootstrap?.groupMembers === undefined ? {} : { groupMembers: bootstrap.groupMembers }),
       commandId,
       creationSource: input.creationSource ?? "web",
       threadId: input.threadId,
@@ -878,6 +884,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       initialMessage: {
+        ...(input.groupTargets === undefined ? {} : { groupTargets: input.groupTargets }),
         messageId: input.message.messageId,
         text: input.message.text,
         ...(context ? { context } : {}),
@@ -892,6 +899,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
+        ...(input.groupTargets === undefined ? {} : { groupTargets: input.groupTargets }),
         commandId,
         createdBy: "user",
         creationSource: input.creationSource ?? "web",
@@ -930,6 +938,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
+      ...(input.groupTargets === undefined ? {} : { groupTargets: input.groupTargets }),
       commandId,
       createdBy: "user",
       creationSource: input.creationSource ?? "web",

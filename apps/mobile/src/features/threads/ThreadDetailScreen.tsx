@@ -1793,6 +1793,9 @@ function ThreadDetailBody(
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
+                      excludeThreadIds={props.selectedThread.source.groupMembers?.map(
+                        (member) => member.threadId,
+                      )}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}

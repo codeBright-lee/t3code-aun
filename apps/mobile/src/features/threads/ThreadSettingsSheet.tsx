@@ -19,6 +19,7 @@ import type {
   ProjectId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
+  OrchestrationV2ThreadGroupMembers,
   RuntimeMode,
   ServerSettings,
   ThreadId,
@@ -296,6 +297,7 @@ type ThreadSettingsSubmenuPage =
 
 type ThreadSettingsSessionProps = {
   readonly draftKey?: string | null;
+  readonly groupMembers?: OrchestrationV2ThreadGroupMembers;
   readonly previousBridgePrompt?: string;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
@@ -1588,25 +1590,60 @@ export function ThreadSettingsPickerScreen(
     : undefined;
   if (
     !showOtherSettings &&
-    catalog &&
-    groupOption &&
+    (catalog !== null || props.groupMembers !== undefined) &&
+    (groupOption !== undefined || props.groupMembers !== undefined) &&
     props.draftKey &&
-    (!props.lockedProviderInstanceId || props.lockedProviderInstanceId === catalog.instanceId)
+    (props.groupMembers !== undefined ||
+      !props.lockedProviderInstanceId ||
+      props.lockedProviderInstanceId === catalog?.instanceId)
   ) {
-    return (
-      <BridgeAgentPicker
-        catalog={catalog}
-        selectedAids={selectedBridgeAgentAids(
-          catalog,
+    const pickerCatalog = props.groupMembers
+      ? {
+          instanceId:
+            catalog?.instanceId ??
+            props.selectedModel?.instanceId ??
+            ProviderInstanceId.make("bridge_all"),
+          agents: props.groupMembers.map((member) => ({
+            aid: String(member.threadId),
+            instanceId: member.modelSelection.instanceId,
+            label: member.label,
+          })),
+        }
+      : catalog!;
+    const selectedAids = props.groupMembers
+      ? props.groupMembers
+          .filter((member) =>
+            (
+              draftSettings.groupTargets ??
+              props.groupMembers!.map((candidate) => candidate.threadId)
+            ).includes(member.threadId),
+          )
+          .map((member) => String(member.threadId))
+      : selectedBridgeAgentAids(
+          catalog!,
           props.selectedModel,
           draftSettings.bridgePeerAids,
           props.previousBridgePrompt,
-        )}
+        );
+    return (
+      <BridgeAgentPicker
+        catalog={pickerCatalog}
+        selectedAids={selectedAids}
         onClose={props.onClose}
-        onOtherSettings={() => setShowOtherSettings(true)}
+        onOtherSettings={props.groupMembers ? undefined : () => setShowOtherSettings(true)}
+        hideAgentIds={props.groupMembers !== undefined}
         onChange={(aids) => {
-          updateComposerDraftSettings(props.draftKey!, { bridgePeerAids: aids });
-          props.onSelectModel(groupOption);
+          if (props.groupMembers !== undefined) {
+            const selected = new Set(aids);
+            updateComposerDraftSettings(props.draftKey!, {
+              groupTargets: props.groupMembers
+                .filter((member) => selected.has(String(member.threadId)))
+                .map((member) => member.threadId),
+            });
+          } else {
+            updateComposerDraftSettings(props.draftKey!, { bridgePeerAids: aids });
+          }
+          if (groupOption && props.groupMembers === undefined) props.onSelectModel(groupOption);
         }}
       />
     );
@@ -1671,6 +1708,7 @@ export function ExistingThreadSettingsRouteScreen({
   return (
     <ThreadSettingsPickerScreen
       draftKey={draftKey}
+      groupMembers={selectedThread.source.groupMembers}
       previousBridgePrompt={
         projection?.projection.messages.findLast((message) => message.role === "user")?.text
       }

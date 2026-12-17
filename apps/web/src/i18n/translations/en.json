@@ -21999,5 +21999,13 @@
   "e5e4e3625f3809a0": "No phone is authorized.",
   "86b1eb8e3f4fc3a8": "Could not create the QR code. Check that AUN sharing is online.",
   "199857f24d65e3e0": "Scan in Android T3 Code's Add connection screen. This code works once and expires in five minutes.",
-  "fc151a5ac0540e50": "Scan to exchange AIDs and connect through AUN. The phone and host can use different networks."
+  "fc151a5ac0540e50": "Scan to exchange AIDs and connect through AUN. The phone and host can use different networks.",
+  "36c75cba1fe0ac68": ["Recipients: ", ["count"]],
+  "7c05c3b86745f47f": "Choose at least one Agent",
+  "b623ea08b12f77a7": "Needs your reply",
+  "5fd3e9d8430ef53c": "Queued",
+  "5d91deb6e6c5cb88": "Ready",
+  "a26d56d1ce7b9eeb": "Choose Agents",
+  "77023f7e32634912": "Selected Agents receive the group message. Each has its own conversation and queue.",
+  "8e63d4a5b2c15de3": "Choose at least one Agent in this group."
 }

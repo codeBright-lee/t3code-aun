@@ -3,6 +3,7 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   EnvironmentId,
   IssueTrackerKind,
+  MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -14,6 +15,7 @@ import {
   type IssueDetail,
   type IssueRef,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ConversationMessage,
   type ProviderUploadFeedbackInput,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
@@ -1880,6 +1882,147 @@ it("choice-only pending question keeps keyboard focus in the composer", async ()
       screen.container.querySelector('[data-pending-user-input-toggle="expanded"]'),
     ),
   );
+});
+
+it("answers a group member's question on that member while showing both conversations", async () => {
+  await page.viewport(1400, 1100);
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  const workbuddy = threadWithQuestion("group-workbuddy", "Spend credits to generate the icon?");
+  const other = threadWithHistory("group-other", 1);
+  const group = {
+    ...threadWithHistory("group-parent", 0),
+    groupMembers: [
+      { threadId: workbuddy.id, label: "Workbuddy", modelSelection: workbuddy.modelSelection! },
+      { threadId: other.id, label: "Other Agent", modelSelection: other.modelSelection! },
+    ],
+  };
+  using _environment = installFakeEnvironment([group, workbuddy, other], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${group.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for group-other.")).toBeVisible();
+  const member = page.getByRole("region", { name: "Workbuddy" });
+  await expect.element(member.getByText("Spend credits to generate the icon?")).toBeVisible();
+  await userEvent.click(member.getByRole("button", { name: /^Continue/ }));
+  await vi.waitFor(() => {
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        threadId: workbuddy.id,
+        requestId: workbuddy.runtimeRequests![0]!.id,
+        answers: { choice: "continue" },
+      }),
+    );
+    expect(
+      dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+    ).toHaveLength(0);
+  });
+  expect(screen.container.querySelectorAll("[data-group-member]")).toHaveLength(2);
+});
+
+it("shows a failed group delivery against its broadcast until that member receives another", async () => {
+  await page.viewport(1400, 1100);
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  const workbuddy = threadWithHistory("delivery-workbuddy", 1);
+  const other = threadWithHistory("delivery-other", 1);
+  const parent = threadWithHistory("delivery-parent", 0);
+  const at = DateTime.makeUnsafe("2026-12-16T08:00:00.000Z");
+  const failedBroadcast = {
+    id: MessageId.make("failed-broadcast"),
+    threadId: parent.id,
+    runId: null,
+    nodeId: null,
+    role: "user",
+    text: "Generate a blue icon",
+    attachments: [],
+    streaming: false,
+    createdAt: at,
+    updatedAt: at,
+    createdBy: "user",
+    creationSource: "web",
+    groupTargets: [workbuddy.id, other.id],
+    groupDeliveries: [
+      {
+        threadId: workbuddy.id,
+        messageId: MessageId.make("failed-member-message"),
+        status: "failed",
+        error: "Workbuddy is disabled",
+      },
+      { threadId: other.id, messageId: MessageId.make("other-message"), status: "accepted" },
+    ],
+  } satisfies OrchestrationV2ConversationMessage;
+  const group = {
+    ...parent,
+    messages: [failedBroadcast],
+    groupMembers: [
+      { threadId: workbuddy.id, label: "Workbuddy", modelSelection: workbuddy.modelSelection! },
+      { threadId: other.id, label: "Other Agent", modelSelection: other.modelSelection! },
+    ],
+  };
+  using _environment = installFakeEnvironment([group, workbuddy, other]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${group.id}`] }),
+  );
+  await router.load();
+  await using _screen = await render(<AppRoot router={router} />, { router: false });
+  const member = page.getByRole("region", { name: "Workbuddy" });
+  const failure = member.getByRole("alert");
+  await expect.element(failure.getByText("Workbuddy is disabled")).toBeVisible();
+  await expect.element(failure.getByText("Generate a blue icon")).toBeVisible();
+  await expect.element(failure).toHaveAttribute("data-group-message", failedBroadcast.id);
+  await expect.element(member.getByText("Failed", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Other Agent" }).getByRole("alert"))
+    .not.toBeInTheDocument();
+
+  const otherBroadcast = {
+    ...failedBroadcast,
+    id: MessageId.make("other-broadcast"),
+    text: "Generate a red icon",
+    groupTargets: [other.id],
+    groupDeliveries: [
+      { threadId: other.id, messageId: MessageId.make("new-other-message"), status: "accepted" },
+    ],
+  } satisfies OrchestrationV2ConversationMessage;
+  await emitThreadEvent(group.id, { type: "message.updated", payload: otherBroadcast });
+  await expect.element(failure.getByText("Generate a blue icon")).toBeVisible();
+
+  await emitThreadEvent(group.id, {
+    type: "message.updated",
+    payload: {
+      ...otherBroadcast,
+      id: MessageId.make("new-workbuddy-broadcast"),
+      groupTargets: [workbuddy.id],
+      groupDeliveries: [
+        {
+          threadId: workbuddy.id,
+          messageId: MessageId.make("new-workbuddy-message"),
+          status: "accepted",
+        },
+      ],
+    },
+  });
+  await expect.element(failure).not.toBeInTheDocument();
+  await expect.element(member.getByText("Ready", { exact: true })).toBeVisible();
 });
 
 it("deleting a side chat with its Delete button does not add it to Reopen Closed Tab history", async () => {

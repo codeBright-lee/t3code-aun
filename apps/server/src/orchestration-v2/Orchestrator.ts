@@ -27,6 +27,7 @@ import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ChatAttachment,
   CommandId,
+  deriveGroupMemberMessageId,
   type GuestMessageId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
@@ -49,6 +50,7 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ContextTransferResolution,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2GroupDelivery,
   type OrchestrationV2DelegatedCompletionCohort,
   type OrchestrationV2DelegatedCompletionDelivery,
   type OrchestrationV2DomainEvent,
@@ -2050,7 +2052,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ProjectionStoreThreadNotFoundError: () => Effect.succeed({ contextTransfers: [] }),
           }),
         );
+      const group = yield* projectionStore.findThread(threadId);
       const sideChatIds: Array<ThreadId> = [];
+      for (const member of group?.groupMembers ?? []) {
+        const child = yield* projectionStore.findThread(member.threadId);
+        if (child?.deletedAt === null) sideChatIds.push(child.id);
+      }
       for (const transfer of contextTransfers) {
         if (transfer.type !== "fork" || transfer.sourceThreadId !== threadId) continue;
         const child = yield* projectionStore.findThread(transfer.targetThreadId);
@@ -4281,6 +4288,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    groupParent?: ThreadId,
   ) {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": command.commandId,
@@ -4306,6 +4314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       id: command.threadId,
       projectId: command.projectId,
       title: command.title,
+      ...(command.groupMembers === undefined ? {} : { groupMembers: command.groupMembers }),
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
       modelSelection: command.modelSelection,
@@ -4323,9 +4332,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
-        parentThreadId: null,
-        relationshipToParent: null,
-        rootThreadId: command.threadId,
+        parentThreadId: groupParent ?? null,
+        relationshipToParent: groupParent === undefined ? null : "group_member",
+        rootThreadId: groupParent ?? command.threadId,
         ...(command.workflowRun === undefined ? {} : { workflowStep: true }),
       },
       forkedFrom: null,
@@ -7656,7 +7665,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
+  type CancelUnsettledEffects = NonNullable<
+    Parameters<EventSinkV2["Service"]["commitCommand"]>[0]["cancelUnsettledEffects"]
+  >;
+
+  const dispatchMessage: (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) => Effect.Effect<CancelUnsettledEffects | undefined, OrchestratorV2Error> = Effect.fn(
+    "Orchestrator.dispatchMessage",
+  )(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
@@ -10454,6 +10473,208 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       request: { type: "provider-turn.start", runId },
     } satisfies PendingOrchestrationEffectV2;
     yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
+  });
+
+  const dispatchGroupMessage: (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    knownThread?: OrchestrationV2AppThread,
+  ) => Effect.Effect<CancelUnsettledEffects | undefined, OrchestratorV2Error> = Effect.fn(
+    "Orchestrator.dispatchGroupMessage",
+  )(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    knownThread?: OrchestrationV2AppThread,
+  ) {
+    const pendingThread = (yield* Ref.get(events)).find(
+      (event) => event.type === "thread.created" && event.threadId === command.threadId,
+    );
+    const thread =
+      knownThread ??
+      (pendingThread?.type === "thread.created"
+        ? pendingThread.payload
+        : yield* projectionStore.getThread(command.threadId).pipe(mapDispatchError(command)));
+    const members = thread.groupMembers;
+    if (members === undefined) {
+      if (command.groupTargets !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only a group can receive group targets.",
+        });
+      }
+      return yield* dispatchMessage(command, events, effects);
+    }
+    const projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+    const targets = command.groupTargets;
+    if (
+      targets === undefined ||
+      targets.length === 0 ||
+      new Set(targets).size !== targets.length ||
+      targets.some((target) => !members.some((member) => member.threadId === target)) ||
+      (command.dispatchMode.type !== "start_immediately" &&
+        command.dispatchMode.type !== "queue_after_active" &&
+        command.dispatchMode.type !== "defer_start")
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "Select valid group members for this message; interactions address their member thread.",
+      });
+    }
+    if (projection.thread.deletedAt !== null || projection.thread.archivedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Cannot send to an archived or deleted group.",
+      });
+    }
+    yield* ensureWithinTurnInputLimit(command, command.text);
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const deliveries: Array<OrchestrationV2GroupDelivery> = [];
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    for (const threadId of targets) {
+      const pending = (yield* Ref.get(events)).filter((event) => event.threadId === threadId);
+      const memberEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([...pending]);
+      const memberEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const { groupTargets: _groupTargets, ...ordinary } = command;
+      const messageId = deriveGroupMemberMessageId(command.messageId, threadId);
+      const deliver = Effect.gen(function* () {
+        const member = yield* getProjectionWithPendingEvents(threadId, events);
+        if (
+          member.thread.lineage.parentThreadId !== command.threadId ||
+          member.thread.lineage.relationshipToParent !== "group_member" ||
+          member.thread.projectId !== projection.thread.projectId
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The member no longer belongs to this group.",
+          });
+        }
+        if (
+          instanceDisabledForProject(
+            settings,
+            member.thread.projectId,
+            member.thread.modelSelection.instanceId,
+          )
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The provider for this project is disabled.",
+          });
+        }
+        if (member.thread.deletedAt !== null || member.thread.archivedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The member is archived or deleted.",
+          });
+        }
+        yield* refuseMovedThread(command, member.thread.handoff);
+        yield* refuseAboveDispatchModeLimit(command, threadId, member.thread);
+        yield* dispatchMessage(
+          {
+            ...ordinary,
+            threadId,
+            messageId,
+            modelSelection: undefined,
+            dispatchMode:
+              command.dispatchMode.type === "defer_start"
+                ? command.dispatchMode
+                : { type: "queue_after_active" },
+            deliveryIntent: undefined,
+          },
+          memberEvents,
+          memberEffects,
+        );
+      });
+      const delivered = yield* Effect.result(deliver);
+      if (Result.isFailure(delivered)) {
+        if (delivered.failure._tag === "OrchestratorThreadAboveModeLimitError")
+          return yield* delivered.failure;
+        deliveries.push({
+          threadId,
+          messageId,
+          status: "failed",
+          error:
+            userFacingDispatchErrorMessage(delivered.failure) ??
+            "This member could not accept the message.",
+        });
+      } else {
+        deliveries.push({ threadId, messageId, status: "accepted" });
+        yield* Ref.update(events, (existing) => [
+          ...existing,
+          ...Ref.getUnsafe(memberEvents).slice(pending.length),
+        ]);
+        yield* Ref.update(effects, (existing) => [...existing, ...Ref.getUnsafe(memberEffects)]);
+      }
+    }
+    const message: OrchestrationV2ConversationMessage = {
+      id: command.messageId,
+      threadId: command.threadId,
+      runId: null,
+      nodeId: null,
+      createdBy: command.createdBy,
+      creationSource: command.creationSource,
+      role: "user",
+      text: command.text,
+      attachments: command.attachments,
+      ...(command.context === undefined ? {} : { context: command.context }),
+      groupTargets: targets,
+      groupDeliveries: deliveries,
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    yield* emitEvent({
+      type: "message.updated",
+      threadId: command.threadId,
+      occurredAt: now,
+      payload: message,
+    });
+    yield* emitEvent({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      occurredAt: now,
+      payload: {
+        id: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+        threadId: command.threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal(projection),
+        status: "completed",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        createdBy: command.createdBy,
+        creationSource: command.creationSource,
+        type: "user_message",
+        messageId: command.messageId,
+        inputIntent: "turn_start",
+        text: command.text,
+        attachments: command.attachments,
+        groupTargets: targets,
+        ...(command.context === undefined ? {} : { context: command.context }),
+      },
+    });
+    yield* emitEvent({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      occurredAt: now,
+      payload: { ...projection.thread, updatedAt: now },
+    });
+    return undefined;
   });
 
   // A native background subagent keeps working, and delegating, after the latest run settles.
@@ -16783,10 +17004,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     {
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
       readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
-      readonly cancelUnsettledEffects?: {
-        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
-        readonly reason: string;
-      };
+      readonly cancelUnsettledEffects?: CancelUnsettledEffects;
       readonly updateDelegatedCompletionOnlyRunId?: RunId;
     },
     OrchestratorV2Error
@@ -16799,19 +17017,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
     const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
-    let cancelUnsettledEffects:
-      | {
-          readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
-          readonly reason: string;
-        }
-      | undefined;
+    let cancelUnsettledEffects: CancelUnsettledEffects | undefined;
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
     switch (command.type) {
       case "thread.create": {
+        if (
+          command.groupMembers !== undefined &&
+          (command.groupMembers.length === 0 ||
+            command.groupMembers.length > 32 ||
+            new Set(command.groupMembers.map((member) => member.threadId)).size !==
+              command.groupMembers.length ||
+            command.groupMembers.some((member) => member.threadId === command.threadId) ||
+            command.importedNativeThread !== undefined ||
+            command.workflowRun !== undefined)
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Invalid group members.",
+          });
+        }
         yield* dispatchThreadCreate(command, events);
+        for (const member of command.groupMembers ?? []) {
+          yield* dispatchThreadCreate(
+            {
+              ...command,
+              threadId: member.threadId,
+              title: member.label,
+              modelSelection: member.modelSelection,
+              groupMembers: undefined,
+              initialMessage: undefined,
+            },
+            events,
+            command.threadId,
+          );
+        }
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
-          cancelUnsettledEffects = yield* dispatchMessage(
+          cancelUnsettledEffects = yield* dispatchGroupMessage(
             withoutGuestAttribution(initialMessage),
             events,
             effects,
@@ -17042,7 +17285,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        cancelUnsettledEffects = yield* dispatchGroupMessage(dispatched, events, effects, thread);
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
@@ -17107,9 +17350,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ]);
         }
         break;
-      case "thread.stop":
+      case "thread.stop": {
         cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+        const stoppedThreadIds: Array<ThreadId> =
+          cancelUnsettledEffects === undefined ? [] : [command.threadId];
+        for (const threadId of cascadeIds) {
+          const cancellation = yield* dispatchThreadStop(
+            {
+              ...command,
+              commandId: CommandId.make(`${command.commandId}:member:${threadId}`),
+              threadId,
+            },
+            events,
+            effects,
+          );
+          if (cancellation !== undefined) {
+            cancelUnsettledEffects = cancellation;
+            stoppedThreadIds.push(threadId);
+          }
+        }
+        if (cancelUnsettledEffects !== undefined && stoppedThreadIds.length > 0) {
+          cancelUnsettledEffects = { ...cancelUnsettledEffects, threadIds: stoppedThreadIds };
+        }
         break;
+      }
       case "queued-message.promote-to-steer":
         cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
           command,
@@ -17678,7 +17942,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type !== "thread.stop") return dispatch;
     return dispatch.pipe(
       Effect.tap((result) =>
-        result.replayed ? Effect.void : worktreeSetupTracker.stopWorkspaceRetries(command.threadId),
+        result.replayed
+          ? Effect.void
+          : findThread(command.threadId).pipe(
+              Effect.flatMap((thread) =>
+                Effect.forEach(
+                  [
+                    command.threadId,
+                    ...(thread?.groupMembers?.map((member) => member.threadId) ?? []),
+                  ],
+                  (threadId) => worktreeSetupTracker.stopWorkspaceRetries(threadId),
+                  { discard: true },
+                ),
+              ),
+            ),
       ),
       Effect.uninterruptible,
     );
@@ -17714,6 +17991,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (command.type === "thread.create" && command.groupMembers !== undefined) {
+      const ids = [...new Set(command.groupMembers.map((member) => member.threadId))]
+        .filter((threadId) => threadId !== command.threadId)
+        .sort();
+      return yield* threadDispatch.withLock(
+        command.threadId,
+        ids.reduceRight(
+          (locked, threadId) => threadDispatch.withLock(threadId, locked),
+          dispatchWithReceiptEffect(command),
+        ),
+      );
+    }
+    if (command.type === "message.dispatch") {
+      const group = yield* findThread(command.threadId);
+      if (group?.groupMembers !== undefined) {
+        return yield* messageIntake.withLock(
+          command.threadId,
+          threadDispatch.withLock(
+            command.threadId,
+            group.groupMembers
+              .filter((member) => command.groupTargets?.includes(member.threadId))
+              .sort((left, right) => left.threadId.localeCompare(right.threadId))
+              .reduceRight(
+                (locked, member) => threadDispatch.withLock(member.threadId, locked),
+                dispatchWithReceiptEffect(command),
+              ),
+          ),
+        );
+      }
+    }
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
       return yield* nativeImportLocks.withLock(
@@ -17741,13 +18048,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.type === "thread.delete" ||
       command.type === "thread.archive" ||
-      command.type === "thread.unarchive"
+      command.type === "thread.unarchive" ||
+      command.type === "thread.stop"
     ) {
       const cascade = threadDispatch.withLock(
         command.threadId,
         (command.type === "thread.delete"
           ? liveDeletionCascadeIds(command.threadId)
-          : liveSideChatIds(command.threadId)
+          : command.type === "thread.stop"
+            ? findThread(command.threadId).pipe(
+                Effect.map(
+                  (thread) => thread?.groupMembers?.map((member) => member.threadId) ?? [],
+                ),
+              )
+            : liveSideChatIds(command.threadId)
         ).pipe(
           Effect.flatMap((cascadeIds) =>
             // reduceRight takes the first id's lock first, so ancestors lock before descendants.

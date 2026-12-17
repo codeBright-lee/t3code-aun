@@ -722,6 +722,15 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+    if (command.type === "message.dispatch" && command.groupTargets !== undefined) {
+      const group = yield* orchestrator.getThreadShell(command.threadId);
+      yield* Effect.forEach(
+        group?.groupMembers?.filter((member) => command.groupTargets?.includes(member.threadId)) ??
+          [],
+        (member) => ensureProjectionTranscript(member.threadId),
+        { discard: true },
+      );
+    }
   });
 
   const getThreadProjection: ThreadManagementServiceShape["getThreadProjection"] = (threadId) =>
@@ -800,13 +809,18 @@ const make = Effect.gen(function* () {
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
           Effect.flatMap((projection) =>
-            assertProviderInstanceEnabled({
-              projectId: projection.thread.projectId,
-              commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-            }),
+            projection.thread.groupMembers === undefined
+              ? assertProviderInstanceEnabled({
+                  projectId: projection.thread.projectId,
+                  commandId: command.commandId,
+                  instanceId: (command.modelSelection ?? projection.thread.modelSelection)
+                    .instanceId,
+                })
+              : Effect.void,
           ),
         );
+      case "thread.create":
+        return Effect.void;
       case "delegated_task.request":
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
           Effect.flatMap((parent) =>

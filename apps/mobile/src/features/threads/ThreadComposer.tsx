@@ -311,6 +311,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     attachments: draftAttachments,
     context: draftContext,
     bridgePeerAids,
+    groupTargets,
   } = useComposerDraft(composerDraftKey);
   const queuedEdit = props.queuedEdit ?? null;
   const queuedEditAttachments =
@@ -645,14 +646,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.model === currentModelSelection.model,
     ) ?? null;
   const bridgeAgentCatalog = readBridgeAgentCatalog(props.serverConfig?.settings);
+  const groupMembers = props.selectedThread.source.groupMembers;
+  const selectedGroupMembers = groupMembers?.filter(
+    (member) => groupTargets === undefined || groupTargets.includes(member.threadId),
+  );
   const singleDesktopAgent =
-    currentModelSelection.instanceId === "bridge_all" && bridgePeerAids?.length === 1
-      ? bridgeAgentCatalog?.agents.find((agent) => agent.aid === bridgePeerAids[0])
-      : undefined;
+    selectedGroupMembers?.length === 1
+      ? { instanceId: selectedGroupMembers[0]!.modelSelection.instanceId }
+      : currentModelSelection.instanceId === "bridge_all" && bridgePeerAids?.length === 1
+        ? bridgeAgentCatalog?.agents.find((agent) => agent.aid === bridgePeerAids[0])
+        : undefined;
   const aggregateBadgeLabel =
-    currentModelSelection.instanceId === "bridge_all" && bridgeAgentCatalog
-      ? bridgeAgentSelectionBadge(bridgeAgentCatalog, bridgePeerAids)
-      : undefined;
+    selectedGroupMembers !== undefined
+      ? selectedGroupMembers.length === groupMembers!.length
+        ? "全"
+        : "多"
+      : currentModelSelection.instanceId === "bridge_all" && bridgeAgentCatalog
+        ? bridgeAgentSelectionBadge(bridgeAgentCatalog, bridgePeerAids)
+        : undefined;
   const displayedModelOption = singleDesktopAgent
     ? (modelOptions.find(
         (option) => option.selection.instanceId === singleDesktopAgent.instanceId,
