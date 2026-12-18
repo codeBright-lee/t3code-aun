@@ -1,14 +1,23 @@
 import { useEffect, type ReactNode } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { AunSdkHost } from "./AunSdkHost";
 import { aunRoutes } from "./service";
 
 export function AunNetworkProvider({ children }: { readonly children: ReactNode }) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the AUN client independently; profile reads only wait for native port ownership
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 挂载和返回前台时恢复 AUN 路由，避免 Android 回收连接后一直离线
   useEffect(() => {
     if (Platform.OS !== "android") return;
-    void aunRoutes.restore().catch((error: unknown) => aunRoutes.reportError(error));
+    const restore = () => {
+      void aunRoutes.restore().catch((error: unknown) => aunRoutes.reportError(error));
+    };
+    restore();
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && previous !== "active") restore();
+      previous = state;
+    });
+    return () => subscription.remove();
   }, []);
 
   return (

@@ -14,6 +14,25 @@ const connectInput = (
 });
 
 describe("AUN Android SDK bridge", () => {
+  it("WebView 重建就绪后通知路由恢复，忽略旧实例和重复就绪事件", () => {
+    const client = createMobileAunClient();
+    const restored = vi.fn();
+    client.subscribe(restored);
+    const previous = client.attach(() => {});
+    client.receive(JSON.stringify({ type: "host-ready" }), previous);
+    expect(restored).toHaveBeenCalledExactlyOnceWith(undefined);
+
+    client.detach(undefined, previous);
+    restored.mockClear();
+    const current = client.attach(() => {});
+    client.receive(JSON.stringify({ type: "host-ready" }), previous);
+    expect(restored).not.toHaveBeenCalled();
+    client.receive(JSON.stringify({ type: "host-ready" }), current);
+    client.receive(JSON.stringify({ type: "host-ready" }), current);
+    expect(restored).toHaveBeenCalledExactlyOnceWith(undefined);
+    client.detach();
+  });
+
   it("waits for its local WebView before sending a connection request", async () => {
     const client = createMobileAunClient();
     const connecting = client.connect(connectInput({ createIdentity: true }));

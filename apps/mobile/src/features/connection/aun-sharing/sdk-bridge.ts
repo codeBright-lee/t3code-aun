@@ -207,8 +207,12 @@ export function createMobileAunClient() {
         for (const routeId of leases.keys())
           setSnapshot(routeId, { ...getSnapshot(routeId), status: "error", error: message.error });
       } else if (message.type === "host-ready") {
+        if (hostReady) return;
         hostReady = true;
         for (const id of queued) dispatch(id);
+        // 新 WebView 没有原来的 SDK 会话，通知调用方恢复仍启用的路由。
+        const currentSubscribers = [...subscribers];
+        for (const subscriber of currentSubscribers) subscriber(undefined);
       } else if (message.type === "connection-state") {
         const snapshot = getSnapshot(message.routeId);
         const initialConnect =

@@ -46,7 +46,10 @@ export const aunRoutes = createAunRouteManager({
 });
 
 mobileAunClient.subscribe((routeId) => {
-  if (!routeId) return;
+  if (!routeId) {
+    void aunRoutes.restore().catch((error: unknown) => aunRoutes.reportError(error));
+    return;
+  }
   const snapshot = mobileAunClient.getSnapshot(routeId);
   aunRoutes.sdkStateChanged(routeId, snapshot.status, snapshot.error);
 });
