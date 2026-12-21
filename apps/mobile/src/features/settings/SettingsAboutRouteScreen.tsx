@@ -65,14 +65,14 @@ function AppSettingsSection() {
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
 
-  async function checkForUpdate() {
+  async function checkForUpdate(applyMode: "background" | "immediate") {
     // disabled updates next render; the ref blocks same-frame double taps.
     if (updateInFlight.current) return;
     updateInFlight.current = true;
     // Failures arrive through onFailure; the settled result only matters for unlocking.
     await settlePromise(() =>
       runAppUpdateCheck({
-        applyMode: "immediate",
+        applyMode,
         onFailure: (message) => Dialog.alert(gt`Update failed`, message),
         onStateChange: (state) =>
           setCheckState({
@@ -89,7 +89,7 @@ function AppSettingsSection() {
     const tap = registerHiddenUpdateTap(hiddenUpdateTapCount.current);
     hiddenUpdateTapCount.current = tap.nextCount;
     if (tap.shouldCheck) {
-      void checkForUpdate();
+      void checkForUpdate("immediate");
     }
   }
 
@@ -149,6 +149,15 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+      {updateCheckAvailable ? (
+        <SettingsRow
+          icon="arrow.clockwise"
+          label={gt`Check for updates`}
+          value={statusLabel ?? undefined}
+          disabled={busy}
+          onPress={() => void checkForUpdate("background")}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

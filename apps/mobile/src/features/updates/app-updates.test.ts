@@ -82,6 +82,52 @@ function makeAvailableUpdateClient(overrides: Partial<AppUpdateClient> = {}): Ap
 
 describe("runAppUpdateCheck", () => {
   it.each([false, true])(
+    "offers an already-downloaded update again, accepting: %s",
+    async (accept) => {
+      const client = makeUpdateClient();
+      const { environment } = makeUpdateEnvironment({
+        confirmInstallNow: vi.fn(async () => accept),
+      });
+      const deferral = createAppUpdateDeferral();
+      deferral.pendingInstall = true;
+      const states: AppUpdateCheckState[] = [];
+
+      await runAppUpdateCheck({
+        client,
+        deferral,
+        environment,
+        onStateChange: (state) => states.push(state),
+      });
+
+      expect(client.checkForUpdateAsync).not.toHaveBeenCalled();
+      expect(client.fetchUpdateAsync).not.toHaveBeenCalled();
+      expect(environment.confirmInstallNow).toHaveBeenCalledOnce();
+      expect(client.reloadAsync).toHaveBeenCalledTimes(accept ? 1 : 0);
+      expect(states).toEqual(accept ? ["ready", "restarting"] : ["ready"]);
+      expect(deferral.pendingInstall).toBe(true);
+    },
+  );
+
+  it("does not open another prompt while the automatic update prompt is still open", async () => {
+    const choice = Promise.withResolvers<boolean>();
+    const client = makeAvailableUpdateClient();
+    const { environment } = makeUpdateEnvironment({
+      confirmInstallNow: vi.fn(() => choice.promise),
+      onNextForeground: (apply) => apply(),
+    });
+    const deferral = createAppUpdateDeferral();
+
+    await runAppUpdateCheck({ client, deferral, environment });
+    await runAppUpdateCheck({ client, deferral, environment });
+
+    expect(environment.confirmInstallNow).toHaveBeenCalledOnce();
+    expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+    expect(client.reloadAsync).not.toHaveBeenCalled();
+    choice.resolve(false);
+    await choice.promise;
+  });
+
+  it.each([false, true])(
     "prompts as soon as a foreground download finishes, accepting: %s",
     async (accept) => {
       vi.useFakeTimers();
