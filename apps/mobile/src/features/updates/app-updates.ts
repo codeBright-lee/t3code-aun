@@ -42,7 +42,7 @@ export interface AppUpdateEnvironment {
   readonly isSafeToRestartInBackground: () => Promise<boolean>;
   /** includeCurrent covers module-load backgrounding; omit after failure to prevent tight same-session retries. */
   readonly onNextBackground: (apply: () => void, includeCurrent: boolean) => void;
-  readonly onForegroundStay: (apply: () => void) => void;
+  readonly onNextForeground: (apply: () => void) => void;
 }
 
 export interface AppUpdateDeferral {
@@ -325,7 +325,7 @@ function armDeferredAppUpdateInstall(
   if (deferral.pendingInstall) return;
   deferral.pendingInstall = true;
   scheduleDeferredAppUpdateInstall(client, environment, deferral, true);
-  environment.onForegroundStay(() => {
+  environment.onNextForeground(() => {
     void promptDeferredAppUpdateInstall(client, environment, deferral);
   });
 }
@@ -428,27 +428,16 @@ function defaultOnNextBackground(apply: () => void, includeCurrent: boolean): vo
   }
 }
 
-const DEFERRED_INSTALL_PROMPT_AFTER_MS = 30 * 60 * 1000;
-
-/** iOS inactive blips, including the app switcher, leave this timer running. */
-function defaultOnForegroundStay(apply: () => void): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const arm = () => {
-    timer ??= setTimeout(() => {
-      subscription.remove();
-      apply();
-    }, DEFERRED_INSTALL_PROMPT_AFTER_MS);
-  };
-  const disarm = () => {
-    if (timer === undefined) return;
-    clearTimeout(timer);
-    timer = undefined;
-  };
+function defaultOnNextForeground(apply: () => void): void {
+  if (AppState.currentState === "active") {
+    apply();
+    return;
+  }
   const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "active") arm();
-    else if (state === "background") disarm();
+    if (state !== "active") return;
+    subscription.remove();
+    apply();
   });
-  if (AppState.currentState === "active") arm();
 }
 
 const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
@@ -456,7 +445,7 @@ const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
   flushPendingWrites: defaultFlushPendingWrites,
   isSafeToRestartInBackground: defaultIsSafeToRestartInBackground,
   onNextBackground: defaultOnNextBackground,
-  onForegroundStay: defaultOnForegroundStay,
+  onNextForeground: defaultOnNextForeground,
 };
 
 function reportUpdateFailure(
@@ -479,6 +468,7 @@ function isAppUpdateUnavailableError(error: unknown): boolean {
 }
 
 const FOREGROUND_APP_UPDATE_RECHECK_AFTER_MS = 15 * 60 * 1000;
+const FOREGROUND_APP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 function shouldRecheckAppUpdateOnForeground(
   backgroundedAtMs: number | null,
@@ -492,10 +482,6 @@ function shouldRecheckAppUpdateOnForeground(
   );
 }
 
-/**
- * App-lifetime update checks: one at launch, then again when the app returns
- * from a long stay in the background.
- */
 export function installAppUpdateChecks(
   client: AppUpdateClient = Updates,
   deferral: AppUpdateDeferral = appUpdateDeferral,
@@ -503,7 +489,27 @@ export function installAppUpdateChecks(
   if (!isAppUpdateCheckAvailable(client)) return () => undefined;
   void runAppUpdateCheck({ client, deferral });
   let backgroundedAtMs: number | null = null;
+  let foregroundTimer: ReturnType<typeof setInterval> | undefined;
+  const stopForegroundChecks = () => {
+    if (foregroundTimer === undefined) return;
+    clearInterval(foregroundTimer);
+    foregroundTimer = undefined;
+  };
+  const startForegroundChecks = () => {
+    if (foregroundTimer !== undefined) return;
+    foregroundTimer = setInterval(() => {
+      if (
+        AppState.currentState !== "active" ||
+        deferral.pendingInstall ||
+        deferral.installInProgress
+      ) {
+        return;
+      }
+      void runAppUpdateCheck({ client, deferral });
+    }, FOREGROUND_APP_UPDATE_CHECK_INTERVAL_MS);
+  };
   const subscription = AppState.addEventListener("change", (state) => {
+    if (state !== "active") stopForegroundChecks();
     if (state === "background") {
       backgroundedAtMs = Date.now();
       return;
@@ -516,6 +522,11 @@ export function installAppUpdateChecks(
     );
     backgroundedAtMs = null;
     if (shouldCheck) void runAppUpdateCheck({ client, deferral });
+    startForegroundChecks();
   });
-  return () => subscription.remove();
+  if (AppState.currentState === "active") startForegroundChecks();
+  return () => {
+    stopForegroundChecks();
+    subscription.remove();
+  };
 }

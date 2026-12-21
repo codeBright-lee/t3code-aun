@@ -1,6 +1,7 @@
 import { AppState } from "react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import * as Dialog from "../../components/ui/Dialog";
 import {
   createAppUpdateDeferral,
   installAppUpdateChecks,
@@ -16,6 +17,10 @@ vi.mock("expo-updates", () => ({
   fetchUpdateAsync: vi.fn(),
   reloadAsync: vi.fn(),
 }));
+
+vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../state/use-composer-drafts", () => ({ flushComposerDrafts: vi.fn(async () => {}) }));
+vi.mock("../../state/thread-outbox", () => ({ flushThreadOutbox: vi.fn(async () => {}) }));
 
 vi.mock("react-native", () => ({
   AppState: {
@@ -43,13 +48,13 @@ function makeUpdateClient(overrides: Partial<AppUpdateClient> = {}): AppUpdateCl
 function makeUpdateEnvironment(overrides: Partial<AppUpdateEnvironment> = {}): {
   readonly backgroundCallbacks: Array<() => void>;
   readonly environment: AppUpdateEnvironment;
-  readonly foregroundStayCallbacks: Array<() => void>;
+  readonly foregroundCallbacks: Array<() => void>;
 } {
   const backgroundCallbacks: Array<() => void> = [];
-  const foregroundStayCallbacks: Array<() => void> = [];
+  const foregroundCallbacks: Array<() => void> = [];
   return {
     backgroundCallbacks,
-    foregroundStayCallbacks,
+    foregroundCallbacks,
     environment: {
       confirmInstallNow: vi.fn(async () => true),
       flushPendingWrites: vi.fn(async () => {}),
@@ -57,8 +62,8 @@ function makeUpdateEnvironment(overrides: Partial<AppUpdateEnvironment> = {}): {
       onNextBackground: vi.fn((apply: () => void, _includeCurrent: boolean) => {
         backgroundCallbacks.push(apply);
       }),
-      onForegroundStay: vi.fn((apply: () => void) => {
-        foregroundStayCallbacks.push(apply);
+      onNextForeground: vi.fn((apply: () => void) => {
+        foregroundCallbacks.push(apply);
       }),
       ...overrides,
     },
@@ -76,6 +81,62 @@ function makeAvailableUpdateClient(overrides: Partial<AppUpdateClient> = {}): Ap
 }
 
 describe("runAppUpdateCheck", () => {
+  it.each([false, true])(
+    "prompts as soon as a foreground download finishes, accepting: %s",
+    async (accept) => {
+      vi.useFakeTimers();
+      vi.mocked(Dialog.alert).mockClear();
+      const reloaded = Promise.withResolvers<void>();
+      const client = makeAvailableUpdateClient({
+        reloadAsync: vi.fn(async () => reloaded.resolve()),
+      });
+      const deferral = createAppUpdateDeferral();
+      vi.mocked(Dialog.alert).mockImplementationOnce((_title, _message, buttons) => {
+        buttons?.[accept ? 1 : 0]?.onPress?.();
+      });
+
+      try {
+        await runAppUpdateCheck({ client, deferral });
+        await vi.dynamicImportSettled();
+        expect(Dialog.alert).toHaveBeenCalledOnce();
+        if (accept) {
+          await reloaded.promise;
+          expect(client.reloadAsync).toHaveBeenCalledOnce();
+        } else {
+          expect(client.reloadAsync).not.toHaveBeenCalled();
+          expect(deferral.pendingInstall).toBe(true);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("waits for the app to become active before offering a downloaded update", async () => {
+    vi.mocked(Dialog.alert).mockClear();
+    vi.mocked(Dialog.alert).mockImplementationOnce((_title, _message, buttons) => {
+      buttons?.[0]?.onPress?.();
+    });
+    AppState.currentState = "inactive";
+    const client = makeAvailableUpdateClient();
+    const deferral = createAppUpdateDeferral();
+
+    try {
+      await runAppUpdateCheck({ client, deferral });
+      expect(Dialog.alert).not.toHaveBeenCalled();
+      const onAppState = vi.mocked(AppState.addEventListener).mock.lastCall![1];
+
+      AppState.currentState = "active";
+      onAppState("active");
+      await vi.dynamicImportSettled();
+      expect(Dialog.alert).toHaveBeenCalledOnce();
+      expect(client.reloadAsync).not.toHaveBeenCalled();
+      expect(deferral.pendingInstall).toBe(true);
+    } finally {
+      AppState.currentState = "active";
+    }
+  });
+
   it("flushes pending writes before restarting", async () => {
     const client = makeAvailableUpdateClient();
     const { environment } = makeUpdateEnvironment();
@@ -304,6 +365,70 @@ describe("runAppUpdateCheck", () => {
 });
 
 describe("installAppUpdateChecks", () => {
+  it("retries a failed check at the next foreground interval", async () => {
+    vi.useFakeTimers();
+    const reportError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = makeUpdateClient();
+    vi.mocked(client.checkForUpdateAsync).mockRejectedValueOnce(new Error("network unavailable"));
+    const deferral = createAppUpdateDeferral();
+    const dispose = installAppUpdateChecks(client, deferral);
+
+    try {
+      await runAppUpdateCheck({ client, deferral });
+      expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(2);
+      expect(client.fetchUpdateAsync).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+      reportError.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks every five foreground minutes, pauses in background, and disposes the timer", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const client = makeUpdateClient();
+    const deferral = createAppUpdateDeferral();
+    const dispose = installAppUpdateChecks(client, deferral);
+
+    try {
+      await runAppUpdateCheck({ client, deferral });
+      expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+      const onAppState = vi.mocked(AppState.addEventListener).mock.lastCall![1];
+
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(2);
+
+      AppState.currentState = "background";
+      onAppState("background");
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(2);
+
+      AppState.currentState = "active";
+      onAppState("active");
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(3);
+      await runAppUpdateCheck({ client, deferral });
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(4);
+      deferral.pendingInstall = true;
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(4);
+      deferral.pendingInstall = false;
+      dispose();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(4);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      dispose();
+      AppState.currentState = "active";
+      vi.useRealTimers();
+    }
+  });
+
   it("checks once at launch and stops listening for foregrounds when disposed", () => {
     const remove = vi.fn();
     vi.mocked(AppState.addEventListener).mockReturnValueOnce({ remove });
