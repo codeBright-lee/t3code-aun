@@ -1,5 +1,6 @@
 import { BridgeAgentReplyCards } from "./BridgeAgentReplyCards";
 import { BridgeThreadGroupCards } from "./BridgeThreadGroupCards";
+import { AssistantReplyActions } from "./AssistantReplyActions";
 import {
   readBridgeAgentCatalog,
   readBridgeAgentPrompt,
@@ -168,7 +169,6 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
-  Share,
   StyleSheet,
   type ColorValue,
   useWindowDimensions,
@@ -584,42 +584,6 @@ function AssistantForkButton(props: {
           type="monochrome"
         />
       )}
-    </Pressable>
-  );
-}
-
-function AssistantShareButton(props: {
-  readonly text: string;
-  readonly iconColor: ColorValue;
-  readonly buttonSize: number;
-  readonly iconSize: number;
-}) {
-  const gt = useGT();
-  if (props.text.trim().length === 0) return null;
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt`Share response`}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        Share.share({ message: props.text }).catch((cause: unknown) =>
-          console.error("Failed to share response.", cause),
-        );
-      }}
-      className="h-7 w-7 items-center justify-center"
-      style={
-        Platform.OS === "android"
-          ? { width: props.buttonSize, height: props.buttonSize }
-          : undefined
-      }
-    >
-      <SymbolView
-        name="square.and.arrow.up"
-        size={props.iconSize}
-        tintColor={props.iconColor}
-        type="monochrome"
-      />
     </Pressable>
   );
 }
@@ -2832,20 +2796,7 @@ function renderFeedEntry(
           onPlaybackStart={props.onPlaybackStart}
         />
         {showAssistantMeta ? (
-          <View className="mt-1 flex-row items-center gap-1">
-            <CopyTextButton
-              accessibilityLabel={m(msg("Copy message"))}
-              text={renderedText}
-              tintColor={iconSubtleColor}
-              buttonSize={props.replyActionSize.button}
-              iconSize={props.replyActionSize.icon}
-            />
-            <AssistantShareButton
-              text={renderedText}
-              iconColor={iconSubtleColor}
-              buttonSize={props.replyActionSize.button}
-              iconSize={props.replyActionSize.icon}
-            />
+          <AssistantReplyActions text={renderedText}>
             {message.projectedItem ? (
               <AssistantForkButton
                 environmentId={props.environmentId}
@@ -2859,7 +2810,7 @@ function renderFeedEntry(
             <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
               {props.formatMessageTime(message.updatedAt)}
             </Text>
-          </View>
+          </AssistantReplyActions>
         ) : null}
       </Animated.View>
     );

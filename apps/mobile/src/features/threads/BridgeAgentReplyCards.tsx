@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { useGT } from "gt-react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import type { BridgeAgent, splitBridgeAgentReplies } from "./bridge-agent-selection";
+import { AssistantReplyActions } from "./AssistantReplyActions";
 
 export function BridgeAgentReplyCards(props: {
   readonly agents: ReadonlyArray<BridgeAgent>;
@@ -73,6 +74,7 @@ export function BridgeAgentReplyCards(props: {
             ) : reply ? (
               props.renderReply(reply.text, agent.aid)
             ) : null}
+            {reply ? <AssistantReplyActions text={reply.text} /> : null}
           </View>
         );
       })}

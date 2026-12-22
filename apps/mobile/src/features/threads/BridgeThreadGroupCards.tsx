@@ -29,6 +29,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { useAtomCommand } from "../../state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { BridgeGroupMemberInput } from "./BridgeGroupMemberInput";
+import { AssistantReplyActions } from "./AssistantReplyActions";
 
 export function BridgeThreadGroupCards(props: {
   readonly environmentId: EnvironmentId;
@@ -149,6 +150,9 @@ function BridgeThreadGroupMemberCard(props: {
         <Text className="text-xs text-foreground-muted">
           <T>This message is queued for this Agent.</T>
         </Text>
+      ) : null}
+      {props.delivery?.status !== "failed" ? (
+        <AssistantReplyActions text={presentation.text} />
       ) : null}
       {presentation.approvals.map((approval) => (
         <GroupMemberApproval
