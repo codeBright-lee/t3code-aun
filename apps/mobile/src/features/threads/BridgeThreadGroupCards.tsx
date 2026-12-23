@@ -18,8 +18,13 @@ import { T, useGT, Var } from "gt-react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { IconButton } from "../../components/ui/IconButton";
+import { Menu } from "../../components/ui/Menu";
 import { PendingApprovalCard } from "./PendingApprovalCard";
-import { resolveBridgeGroupMemberPresentation } from "./bridge-group-member-presentation";
+import {
+  groupMemberQueuedSubmission,
+  resolveBridgeGroupMemberPresentation,
+} from "./bridge-group-member-presentation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -89,6 +94,7 @@ function BridgeThreadGroupMemberCard(props: {
   };
   const detail = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
   const pending = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
+  const queue = useAtomValue(environmentThreadDetails.queueWorkflowAtom(threadRef));
   const projection = detail?.projection;
   const presentation = resolveBridgeGroupMemberPresentation({
     messageId: props.messageId,
@@ -116,8 +122,16 @@ function BridgeThreadGroupMemberCard(props: {
   const canStop = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const stop = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
   const cancelQueued = useAtomCommand(threadEnvironment.cancelQueuedRun, { reportFailure: false });
+  const promoteQueued = useAtomCommand(threadEnvironment.promoteQueuedRun, {
+    reportFailure: false,
+  });
+  const resumeQueued = useAtomCommand(threadEnvironment.resumeThreadQueue, {
+    reportFailure: false,
+  });
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
+  const queuedSubmission = groupMemberQueuedSubmission(threadRef, presentation.runId, queue);
+  const canSendQueued = canStop && !stopping && queuedSubmission !== null;
   return (
     <View className="gap-2 rounded-2xl border border-border-subtle bg-grouped-card p-3.5">
       <View className="flex-row items-center justify-between gap-3">
@@ -134,6 +148,44 @@ function BridgeThreadGroupMemberCard(props: {
         >
           {statusLabel}
         </Text>
+        {presentation.status === "queued" && presentation.runId !== null ? (
+          <Menu
+            accessibilityLabel={gt`Actions for queued message ${{ number: 1 }}`}
+            actions={[
+              {
+                id: "steer",
+                title: queue?.canSendNow ? gt`Send now` : gt`Insert into current turn`,
+                image: "arrow.up",
+                attributes: { disabled: !canSendQueued },
+              },
+            ]}
+            onPressAction={() => {
+              if (
+                !canSendQueued ||
+                !queuedSubmission ||
+                !readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope)
+              )
+                return;
+              setStopping(true);
+              setStopError(null);
+              const command =
+                queuedSubmission.type === "resume"
+                  ? resumeQueued(queuedSubmission)
+                  : promoteQueued(queuedSubmission);
+              void command
+                .then((result) => {
+                  if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+                    setStopError(gt`Could not send queued message`);
+                })
+                .finally(() => setStopping(false));
+            }}
+          >
+            <IconButton
+              icon="ellipsis"
+              accessibilityLabel={gt`Actions for queued message ${{ number: 1 }}`}
+            />
+          </Menu>
+        ) : null}
       </View>
       {props.delivery?.status === "failed" ? (
         <Text className="text-sm text-danger-foreground">{props.delivery.error}</Text>

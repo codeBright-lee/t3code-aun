@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 
 import {
   groupMemberUserInputSubmission,
+  groupMemberQueuedSubmission,
   resolveBridgeGroupMemberPresentation,
 } from "./bridge-group-member-presentation";
 
@@ -12,6 +14,58 @@ const approval = {
   createdAt: "2026-12-16T00:00:00.000Z",
   responseCapability: "live",
 } as const;
+
+it.each([
+  { name: "steer into the member's active run", canPromoteToSteer: true, expected: "promote" },
+  { name: "resume an idle member", canSendNow: true, expected: "resume" },
+  { name: "unsupported steering", expected: null },
+  { name: "stop requested", canPromoteToSteer: true, stopBlocksPromotion: true, expected: null },
+  { name: "fresh session", canPromoteToSteer: true, freshContext: true, expected: null },
+  {
+    name: "skip compaction",
+    canPromoteToSteer: true,
+    freshContext: true,
+    promoteSkipsCompaction: true,
+    expected: "promote",
+  },
+  {
+    name: "message already left the queue",
+    canPromoteToSteer: true,
+    missing: true,
+    expected: null,
+  },
+])("keeps queued member actions safe: $name", (input) => {
+  const target = {
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make("member"),
+  };
+  const queue = {
+    activeRun: { id: "active" },
+    canPromoteToSteer: input.canPromoteToSteer === true,
+    canSendNow: input.canSendNow === true,
+    promoteSkipsCompaction: input.promoteSkipsCompaction === true,
+    isHeld: false,
+    queuedRuns: [
+      {
+        run: { id: "queued", freshContext: input.freshContext },
+        stopBlocksPromotion: input.stopBlocksPromotion === true,
+      },
+    ],
+  } as ThreadQueueWorkflowState;
+  const submission = groupMemberQueuedSubmission(target, input.missing ? "gone" : "queued", queue);
+  if (input.expected === null) {
+    expect(submission).toBeNull();
+    return;
+  }
+  expect(submission).toEqual({
+    type: input.expected,
+    environmentId: target.environmentId,
+    input:
+      input.expected === "resume"
+        ? { threadId: target.threadId, runId: "queued" }
+        : { threadId: target.threadId, queuedRunId: "queued", targetRunId: "active" },
+  });
+});
 
 it("keeps elicitation option values and responses bound to the original member", () => {
   const request = {

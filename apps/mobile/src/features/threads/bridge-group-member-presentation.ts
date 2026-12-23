@@ -4,6 +4,7 @@ import type {
   ChatAttachment,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -12,6 +13,37 @@ import {
   buildPendingUserInputAnswers,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
+
+export function groupMemberQueuedSubmission(
+  target: ScopedThreadRef,
+  runId: string | null,
+  queue: ThreadQueueWorkflowState | null | undefined,
+) {
+  const queued = queue?.queuedRuns.find(({ run }) => run.id === runId);
+  if (!queued || !queue) return null;
+  if (queue.canSendNow)
+    return {
+      type: "resume" as const,
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, runId: queued.run.id },
+    };
+  if (
+    !queue.canPromoteToSteer ||
+    !queue.activeRun ||
+    queued.stopBlocksPromotion ||
+    (queued.run.freshContext === true && !queue.promoteSkipsCompaction)
+  )
+    return null;
+  return {
+    type: "promote" as const,
+    environmentId: target.environmentId,
+    input: {
+      threadId: target.threadId,
+      queuedRunId: queued.run.id,
+      targetRunId: queue.activeRun.id,
+    },
+  };
+}
 
 type GroupRun = {
   readonly id: string;
