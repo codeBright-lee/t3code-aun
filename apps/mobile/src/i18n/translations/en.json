@@ -12674,5 +12674,6 @@
   "e3fcd929eb8ea654": ["Stop ", ["label"]],
   "91152b756baaa112": "Waiting for the Agent's reply…",
   "1da5115cd9a1df13": "This message is queued for this Agent.",
-  "d3bc72e415f8a84c": "This Agent is waiting for input."
+  "d3bc72e415f8a84c": "This Agent is waiting for input.",
+  "7563f0f1cfb64f9a": "Insert into current turn"
 }

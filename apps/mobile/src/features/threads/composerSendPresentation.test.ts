@@ -31,4 +31,20 @@ describe("resolveComposerSendPresentation", () => {
     expect(presentation.alternate).toBeNull();
     expect(presentation.offersFollowUpChoice).toBe(false);
   });
+
+  it("offers explicit steering only for a running turn and keeps the chosen send default", () => {
+    for (const followUpBehavior of ["queue", "steer"] as const) {
+      const input = { ...idle, running: true, canSteer: true, followUpBehavior };
+      const presentation = resolveComposerSendPresentation(input);
+      expect(presentation.offersFollowUpChoice).toBe(true);
+      expect(presentation.action).toBe(followUpBehavior);
+      expect(
+        resolveComposerSendPresentation({ ...input, running: false }).offersFollowUpChoice,
+      ).toBe(false);
+      expect(
+        resolveComposerSendPresentation({ ...input, editingQueuedMessage: true })
+          .offersFollowUpChoice,
+      ).toBe(false);
+    }
+  });
 });

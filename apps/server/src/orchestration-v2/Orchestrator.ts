@@ -10588,7 +10588,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               command.dispatchMode.type === "defer_start"
                 ? command.dispatchMode
                 : { type: "queue_after_active" },
-            deliveryIntent: undefined,
+            deliveryIntent: command.deliveryIntent === "steer" ? "steer" : undefined,
           },
           memberEvents,
           memberEffects,

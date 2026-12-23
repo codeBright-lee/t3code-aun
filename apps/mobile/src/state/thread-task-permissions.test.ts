@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   },
   serverConfig: null as ServerConfig | null,
   projection: null as OrchestrationV2ThreadProjection | null,
+  canPromoteToSteer: false,
   pendingRequests: { approvals: [], userInputs: [] } as PendingThreadRequests,
   enqueue: vi.fn(async () => undefined),
   freshPending: false,
@@ -180,7 +181,7 @@ vi.mock("./threads", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     environmentThreadDetails: {
-      queueWorkflowAtom: () => Atom.make(null),
+      queueWorkflowAtom: () => Atom.make({ canPromoteToSteer: state.canPromoteToSteer }),
       checkpointSummariesAtom: () => Atom.make([]),
       sequenceAtom: () => Atom.make(0),
       pendingRequestsAtom: () => Atom.make(state.pendingRequests),
@@ -275,6 +276,7 @@ beforeEach(() => {
   state.thread.latestRun = null;
   state.thread.source.groupMembers = undefined;
   state.projection = null;
+  state.canPromoteToSteer = false;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
     environment: { capabilities: {} },
@@ -316,7 +318,57 @@ describe("mobile task permissions", () => {
         groupTargets: [members[0]!.threadId],
       }),
     );
+    expect(state.enqueue).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ dispatchMode: "steer" }),
+    );
+    expect(await composer.onSendMessage("steer")).toBe("message");
+    expect(state.enqueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        groupTargets: [members[1]!.threadId],
+        dispatchMode: "steer",
+      }),
+    );
   });
+
+  it.each(["preparing", "starting"] as const)(
+    "preserves explicit steering during %s while ordinary sends queue",
+    async (status) => {
+      state.grantedEnvironments.add("secondary");
+      state.canPromoteToSteer = true;
+      state.projection = {
+        ...v2Projection,
+        runs: [
+          {
+            id: RunId.make("active-run"),
+            threadId: v2Projection.thread.id,
+            ordinal: 1,
+            providerInstanceId: v2Projection.thread.providerInstanceId,
+            modelSelection: v2Projection.thread.modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("active-message"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status,
+            requestedAt: v2Now,
+            startedAt: null,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        ],
+      };
+      const composer = useThreadComposerState(NO_SIDE_CHATS);
+      expect(composer.canSteerActiveTurn).toBe(true);
+      expect(await composer.onSendMessage("steer")).toBe("message");
+      expect(state.enqueue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ dispatchMode: "steer" }),
+      );
+      expect(await composer.onSendMessage()).toBe("message");
+      expect(state.enqueue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ dispatchMode: "queue" }),
+      );
+    },
+  );
 
   it("blocks an empty group selection without clearing or broadcasting the draft", async () => {
     state.grantedEnvironments.add("secondary");

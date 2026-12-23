@@ -12874,5 +12874,6 @@
   "e3fcd929eb8ea654": ["Parar ", ["label"]],
   "91152b756baaa112": "Aguardando a resposta do agente…",
   "1da5115cd9a1df13": "Esta mensagem está na fila deste agente.",
-  "d3bc72e415f8a84c": "Este agente está aguardando uma resposta."
+  "d3bc72e415f8a84c": "Este agente está aguardando uma resposta.",
+  "7563f0f1cfb64f9a": "Inserir no turno atual"
 }

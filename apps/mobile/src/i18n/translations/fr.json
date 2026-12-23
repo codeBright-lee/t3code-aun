@@ -12927,5 +12927,6 @@
   "e3fcd929eb8ea654": ["Arrêter ", ["label"]],
   "91152b756baaa112": "En attente de la réponse de l’agent…",
   "1da5115cd9a1df13": "Ce message est dans la file d’attente de cet agent.",
-  "d3bc72e415f8a84c": "Cet agent attend une réponse."
+  "d3bc72e415f8a84c": "Cet agent attend une réponse.",
+  "7563f0f1cfb64f9a": "Insérer dans le tour en cours"
 }

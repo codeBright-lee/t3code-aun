@@ -12919,5 +12919,6 @@
   "e3fcd929eb8ea654": ["Stoppen: ", ["label"]],
   "91152b756baaa112": "Warte auf die Antwort des Agenten…",
   "1da5115cd9a1df13": "Diese Nachricht steht für diesen Agenten in der Warteschlange.",
-  "d3bc72e415f8a84c": "Dieser Agent wartet auf eine Eingabe."
+  "d3bc72e415f8a84c": "Dieser Agent wartet auf eine Eingabe.",
+  "7563f0f1cfb64f9a": "In aktuellen Durchgang einfügen"
 }

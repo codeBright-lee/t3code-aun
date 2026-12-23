@@ -12747,5 +12747,6 @@
   "e3fcd929eb8ea654": ["Stoppa ", ["label"]],
   "91152b756baaa112": "Väntar på agentens svar…",
   "1da5115cd9a1df13": "Det här meddelandet ligger i kön för den här agenten.",
-  "d3bc72e415f8a84c": "Den här agenten väntar på inmatning."
+  "d3bc72e415f8a84c": "Den här agenten väntar på inmatning.",
+  "7563f0f1cfb64f9a": "Infoga i pågående tur"
 }

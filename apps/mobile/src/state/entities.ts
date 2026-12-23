@@ -38,6 +38,7 @@ import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { groupMembersCanSteer } from "./group-member-steering";
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
@@ -45,6 +46,19 @@ const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null).pipe(
   Atom.withLabel("mobile-thread-shell:empty"),
 );
+const decodeGroupMemberSteeringKey = Schema.decodeUnknownSync(
+  Schema.Tuple([EnvironmentId, Schema.Array(ThreadId)]),
+);
+const groupMemberSteeringAtom = Atom.family((key: string) => {
+  const [environmentId, threadIds] = decodeGroupMemberSteeringKey(JSON.parse(key));
+  return Atom.make((get) =>
+    groupMembersCanSteer(
+      threadIds.map((threadId) =>
+        get(environmentThreadShells.threadShellAtom(scopeThreadRef(environmentId, threadId))),
+      ),
+    ),
+  ).pipe(Atom.withLabel(`mobile-group-member-steering:${key}`));
+});
 const EMPTY_SERVER_CONFIG_ATOM = Atom.make<ServerConfig | null>(null).pipe(
   Atom.withLabel("mobile-server-config:empty"),
 );
@@ -199,6 +213,13 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
 
 export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(environmentThreadShells.threadShellsAtom);
+}
+
+export function useGroupMemberSteering(
+  environmentId: EnvironmentId,
+  threadIds: ReadonlyArray<ThreadId>,
+): boolean {
+  return useAtomValue(groupMemberSteeringAtom(JSON.stringify([environmentId, threadIds])));
 }
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */

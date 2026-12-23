@@ -55,7 +55,12 @@ import {
 } from "../../state/use-composer-drafts";
 import { keptQueuedEditAttachments, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
-import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
+import {
+  useProject,
+  useProjects,
+  useGroupMemberSteering,
+  useVisibleThreadShells,
+} from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
@@ -399,12 +404,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     codexFeedback: selectedProviderStatus?.driver === "codex",
     freshSession: props.onFreshSession !== undefined && draftContext === undefined,
   });
+  const groupMembers = props.selectedThread.source.groupMembers;
+  const selectedGroupMembers = groupMembers?.filter(
+    (member) => groupTargets === undefined || groupTargets.includes(member.threadId),
+  );
+  const groupRunning = useGroupMemberSteering(
+    props.environmentId,
+    selectedGroupMembers?.map((member) => member.threadId) ?? [],
+  );
   const sendPresentation = resolveComposerSendPresentation(
     {
       editingQueuedMessage: queuedEdit !== null,
-      running: props.activeThreadBusy && !draftRunsLocally,
-      canSteer: props.canSteerActiveTurn,
-      followUpBehavior: props.followUpBehavior,
+      running: (props.activeThreadBusy || groupRunning) && !draftRunsLocally,
+      canSteer: props.canSteerActiveTurn || groupRunning,
+      followUpBehavior: groupMembers === undefined ? props.followUpBehavior : "queue",
       deliveryDeferred:
         !draftRunsLocally &&
         (props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading),
@@ -646,10 +659,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.model === currentModelSelection.model,
     ) ?? null;
   const bridgeAgentCatalog = readBridgeAgentCatalog(props.serverConfig?.settings);
-  const groupMembers = props.selectedThread.source.groupMembers;
-  const selectedGroupMembers = groupMembers?.filter(
-    (member) => groupTargets === undefined || groupTargets.includes(member.threadId),
-  );
   const singleDesktopAgent =
     selectedGroupMembers?.length === 1
       ? { instanceId: selectedGroupMembers[0]!.modelSelection.instanceId }
@@ -880,6 +889,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               >
                 {attachmentBlockReason}
               </Text>
+            </View>
+          ) : null}
+          {sendPresentation.offersFollowUpChoice ? (
+            <View className="flex-row justify-end px-2 pb-1">
+              <Button
+                label={gt`Insert into current turn`}
+                accessibilityHint={sendBlockedReason ?? undefined}
+                size="compact"
+                disabled={!canSend}
+                onPress={() => void handleSend("steer")}
+              />
             </View>
           ) : null}
           <View

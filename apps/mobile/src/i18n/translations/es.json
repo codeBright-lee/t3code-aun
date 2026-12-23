@@ -12882,5 +12882,6 @@
   "e3fcd929eb8ea654": ["Detener a ", ["label"]],
   "91152b756baaa112": "Esperando la respuesta del agente…",
   "1da5115cd9a1df13": "Este mensaje está en la cola de este agente.",
-  "d3bc72e415f8a84c": "Este agente está esperando una respuesta."
+  "d3bc72e415f8a84c": "Este agente está esperando una respuesta.",
+  "7563f0f1cfb64f9a": "Insertar en el turno actual"
 }

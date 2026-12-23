@@ -148,6 +148,42 @@ it.effect("dispatches the initial group message after creating its members", () 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("preserves explicit steering to selected members while ordinary group sends queue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(createGroup);
+    yield* orchestrator.dispatch(
+      send(
+        "first",
+        members.map((member) => member.threadId),
+      ),
+    );
+    const selected = members[0]!.threadId;
+    const steer = { ...send("steer", [selected]), deliveryIntent: "steer" as const };
+    yield* orchestrator.dispatch(steer);
+    yield* orchestrator.dispatch(steer);
+    yield* orchestrator.dispatch(send("queued", [selected]));
+
+    const one = yield* orchestrator.getThreadProjection(selected);
+    assert.lengthOf(one.runs, 3);
+    assert.equal(one.runs[1]?.steerWhenReadyRunId, one.runs[0]?.id);
+    assert.equal(one.runs[2]?.status, "queued");
+    assert.isUndefined(one.runs[2]?.steerWhenReadyRunId);
+    const two = yield* orchestrator.getThreadProjection(members[1]!.threadId);
+    assert.deepEqual(
+      two.messages.map((message) => message.text),
+      ["first"],
+    );
+    assert.lengthOf(two.runs, 1);
+    const group = yield* orchestrator.getThreadProjection(groupId);
+    assert.lengthOf(group.runs, 0);
+    assert.deepEqual(
+      group.messages[1]?.groupDeliveries?.map((delivery) => delivery.status),
+      ["accepted"],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("stops one member independently and stops every member from the group", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
