@@ -247,7 +247,7 @@ const config: ExpoConfig = {
   slug: repoEnv.T3CODE_MOBILE_EXPO_SLUG?.trim() || "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.5.17",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.5.18",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -309,7 +309,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    versionCode: 27,
+    versionCode: 28,
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
