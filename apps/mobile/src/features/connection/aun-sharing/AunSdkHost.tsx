@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 
-import { mobileAunClient } from "./sdk-bridge";
+import { mobileAunClient } from "./service";
 import { AUN_SDK_ORIGIN, aunSdkDocument, canNavigateAunSdk } from "./sdk-document";
 
 const SEED_KEY = "t3.aun-network.encryption-seed.v1";

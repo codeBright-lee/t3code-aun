@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  createTunnel,
-  encodeBase64,
-  type TunnelFrame,
-  type TunnelStream,
-} from "@t3tools/network-aun/mobile";
+import { createTunnel, encodeBase64, type TunnelFrame, type TunnelStream } from "../tunnel.ts";
 
-import { createAunNetwork, type AunSocketEvent, type NetworkClient } from "./network";
-import { createAunFriends } from "./friends";
-import { createAunRouteManager } from "./route-manager";
+import { createAunNetwork, type AunSocketEvent, type NetworkClient } from "./network.ts";
+import { createAunFriends } from "./friends.ts";
+import { createAunRouteManager } from "./route-manager.ts";
 
 const phone = { aid: "phone.example.org", deviceId: "phone-device" };
 const host = { aid: "linux.example.org", deviceId: "linux-device" };

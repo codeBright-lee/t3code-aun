@@ -1,10 +1,6 @@
-import type { createAunFriends } from "./friends";
-import {
-  createTunnel,
-  decodeBase64,
-  encodeBase64,
-  type TunnelStream,
-} from "@t3tools/network-aun/mobile";
+// @effect-diagnostics globalTimers:off -- Client callbacks own the friend-sync timer outside an Effect runtime.
+import type { createAunFriends } from "./friends.ts";
+import { createTunnel, decodeBase64, encodeBase64, type TunnelStream } from "../tunnel.ts";
 
 export type AunSocketEvent = {
   readonly type: "open" | "data" | "end" | "close";
@@ -18,7 +14,7 @@ export interface NetworkClient {
   connect(input: {
     routeId: string;
     aid: string;
-    createIdentity?: boolean;
+    createIdentity?: boolean | undefined;
     ownerAid?: string;
     ownershipId?: string;
     hostDeviceId?: string;
@@ -73,7 +69,7 @@ export type AunNetworkSnapshot = {
   readonly origin?: string;
   readonly phoneAid?: string;
   readonly phoneDeviceId?: string;
-  readonly error?: string;
+  readonly error?: string | undefined;
 };
 
 export function createAunNetwork({
@@ -88,8 +84,8 @@ export function createAunNetwork({
   client: NetworkClient;
   routeId: string;
   createId?: () => string;
-  prepare?: () => Promise<unknown>;
-  friends?: ReturnType<typeof createAunFriends>;
+  prepare?: (() => Promise<unknown>) | undefined;
+  friends?: ReturnType<typeof createAunFriends> | undefined;
 }) {
   let snapshot: AunNetworkSnapshot = { status: "disabled" };
   let generation = 0;

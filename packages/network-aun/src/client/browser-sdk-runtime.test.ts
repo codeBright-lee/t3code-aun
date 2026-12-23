@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createBrowserAunRuntime } from "./browser-sdk-runtime";
+import { createBrowserAunRuntime } from "./browser-sdk-runtime.ts";
 
 const ROUTE_ID = "route-1";
 

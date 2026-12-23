@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createAunRouteManager } from "./route-manager";
-import type { AunNetworkConfig, AunNetworkSnapshot } from "./network";
+import { createAunRouteManager } from "./route-manager.ts";
+import type { AunNetworkConfig, AunNetworkSnapshot } from "./network.ts";
 
 const legacyRoute = {
   phoneAid: "phone.example.org",

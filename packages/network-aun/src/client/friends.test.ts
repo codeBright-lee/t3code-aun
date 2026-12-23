@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createAunFriends } from "./friends";
+import { createAunFriends } from "./friends.ts";
 
 const request = {
   aid: "qwen.agentid.cn",

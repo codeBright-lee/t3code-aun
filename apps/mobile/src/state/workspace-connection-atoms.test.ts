@@ -13,7 +13,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
 import { projectWorkspaceState } from "./workspaceModel";
 import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@t3tools/client-runtime/state/presentation";
-import type { AunRouteSnapshot } from "../features/connection/aun-sharing/route-manager";
+import type { AunRouteSnapshot } from "@t3tools/network-aun/client/route-manager";
 
 const ID = EnvironmentId.make("environment-1");
 function presentation(): EnvironmentPresentation {

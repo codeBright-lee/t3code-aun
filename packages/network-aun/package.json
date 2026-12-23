@@ -4,7 +4,13 @@
   "type": "module",
   "exports": {
     "./server": "./src/server.ts",
-    "./mobile": "./src/tunnel.ts"
+    "./mobile": "./src/tunnel.ts",
+    "./client/browser-sdk-runtime": "./src/client/browser-sdk-runtime.ts",
+    "./client/sdk-bridge": "./src/client/sdk-bridge.ts",
+    "./client/route-manager": "./src/client/route-manager.ts",
+    "./client/network": "./src/client/network.ts",
+    "./client/friends": "./src/client/friends.ts",
+    "./client/identity": "./src/client/identity.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

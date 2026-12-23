@@ -6,8 +6,7 @@ import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AunPeerSessions from "./network/AunPeerSessions.ts";
 import * as AunFriendsBridge from "./network/AunFriendsBridge.ts";
 import * as AunSharing from "./network/AunSharing.ts";
-import * as AunReplies from "./network/AunReplies.ts";
-import type { AunTextMessage } from "@t3tools/network-aun/server";
+import * as AunRuntime from "./network/AunRuntime.ts";
 import * as AunEnrollment from "./network/AunEnrollment.ts";
 import * as AunEnrollmentHttp from "./network/AunEnrollmentHttp.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -26,25 +25,15 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  EnvironmentHttpApi,
-  MessageId,
-  type RepositoryIdentity,
-} from "@t3tools/contracts";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Queue from "effect/Queue";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
@@ -147,7 +136,6 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
-import * as ProjectService from "./project/ProjectService.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
@@ -159,7 +147,6 @@ import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.t
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
-import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
@@ -182,7 +169,6 @@ import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
-import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
@@ -1473,153 +1459,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
     const layerServerApplication = Layer.mergeAll(
-      Layer.effectDiscard(
-        Effect.gen(function* () {
-          const sharing = yield* AunSharing.AunSharing;
-          const friends = yield* AunFriendsBridge.AunFriendsBridge;
-          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-          const projects = yield* ProjectService.ProjectService;
-          const settings = yield* ServerSettings.ServerSettingsService;
-          const providers = yield* ProviderRegistry.ProviderRegistry;
-          const launches = yield* ThreadLaunchService.ThreadLaunchService;
-          const replies = yield* AunReplies.AunReplies;
-          const messages = yield* Queue.bounded<AunTextMessage>(32);
-          const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-          const launchMessage = Effect.fn("AunSharing.launchInboundMessage")(function* (
-            message: AunTextMessage,
-          ) {
-            const { projectId } = yield* folders.ensureScratchProject;
-            const serverSettings = yield* settings.getSettings;
-            const project = yield* projects.getById(projectId);
-            const projectSettings = resolveProjectSettings(
-              serverSettings,
-              projectId,
-              Option.getOrNull(project),
-            ).settings;
-            const modelSelection = resolveNewThreadModelSelection({
-              defaultSelection: projectSettings.defaultModelSelection,
-              fallbackSelection: projectSettings.fallbackModelSelection,
-              providers: yield* providers.getProviders,
-              settings: projectSettings,
-              projectId,
-              now: DateTime.toEpochMillis(yield* DateTime.now),
-            }).selection;
-            if (!modelSelection) {
-              yield* Effect.logWarning(
-                "AUN inbound message could not start a task without a default model",
-                {
-                  peerAid: message.peerAid,
-                  messageId: message.messageId,
-                },
-              );
-              yield* replies.send(message.reply, "T3 Code 尚未配置可用的默认模型，任务未启动。");
-              return;
-            }
-            const firstLine = message.text.split(/\r?\n/u, 1)[0]?.trim().slice(0, 100);
-            const launched = yield* launches.launch({
-              commandId: CommandId.make(
-                `aun:inbound:${encodeURIComponent(message.peerAid)}:${encodeURIComponent(message.messageId)}`,
-              ),
-              projectId,
-              title: `AUN ${message.peerAid}: ${firstLine || "message"}`,
-              titleRenamed: true,
-              modelSelection,
-              runtimeMode: projectSettings.defaultRuntimeMode,
-              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-              workspaceStrategy: { type: "root" },
-              initialMessage: {
-                messageId: MessageId.make(message.messageId),
-                text: `AUN message from ${message.peerAid}:\n\n${message.text}`,
-                attachments: [],
-              },
-              createdBy: "system",
-              creationSource: "server",
-            });
-            if (launched.resumed) return;
-            const run = launched.projection.runs.find(
-              (run) => run.userMessageId === message.messageId,
-            );
-            if (!run) return yield* Effect.die(new Error("AUN task has no accepted run"));
-            yield* replies.forward({
-              projectId,
-              threadId: launched.threadId,
-              runId: run.id,
-              reply: message.reply,
-            });
-          });
-          yield* Stream.fromQueue(messages).pipe(
-            Stream.mapEffect(
-              (message) =>
-                launchMessage(message).pipe(
-                  Effect.catchTags({
-                    AunReplyError: (cause) =>
-                      Effect.logWarning("AUN task reply could not be sent", {
-                        peerAid: message.peerAid,
-                        messageId: message.messageId,
-                        cause,
-                      }),
-                  }),
-                  Effect.catchCause((cause) =>
-                    Cause.hasInterrupts(cause)
-                      ? Effect.interrupt
-                      : Effect.logWarning("AUN inbound message task could not start", {
-                          peerAid: message.peerAid,
-                          messageId: message.messageId,
-                          cause,
-                        }).pipe(
-                          Effect.andThen(
-                            replies.send(
-                              message.reply,
-                              "T3 Code 未能启动任务，请在 T3 Code 中查看。",
-                            ),
-                          ),
-                          Effect.catch((cause) =>
-                            Effect.logWarning("AUN task error reply could not be sent", { cause }),
-                          ),
-                        ),
-                  ),
-                ),
-              { concurrency: 4 },
-            ),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
-          yield* ServerActivation.forkParked(
-            Effect.gen(function* () {
-              const server = yield* HttpServer.HttpServer;
-              const address = server.address;
-              if (typeof address === "string" || !("port" in address)) return;
-              yield* sharing.run({
-                host: loopbackUrlHostForAddress(address).replace(/^\[|\]$/gu, ""),
-                port: address.port,
-                onFriends: (message) =>
-                  runPromise(friends.execute(message.payload, message.isAuthorized)).then(
-                    message.reply,
-                  ),
-                onMessage: (message) => {
-                  if (Queue.offerUnsafe(messages, message)) return;
-                  return runPromise(
-                    Effect.logWarning(
-                      "Dropped an AUN inbound message because the task queue is full",
-                      {
-                        peerAid: message.peerAid,
-                        messageId: message.messageId,
-                      },
-                    ).pipe(
-                      Effect.andThen(
-                        replies.send(message.reply, "T3 Code 当前任务队列已满，请稍后重试。"),
-                      ),
-                      Effect.catch((cause) =>
-                        Effect.logWarning("AUN queue error reply could not be sent", { cause }),
-                      ),
-                    ),
-                  ).then(() => undefined);
-                },
-              });
-            }),
-          );
-        }).pipe(Effect.provide(AunReplies.layer)),
-      ),
+      AunRuntime.layer,
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- SDK callbacks own their deadlines outside an Effect runtime.
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Identity = { aid: string; deviceId: string; isPrivateKeyValid: () => boolean };
 type SdkClient = {
@@ -19,11 +20,13 @@ type Route = {
   readonly routeId: string;
   readonly hostAid: string;
   readonly hostDeviceId: string;
-  enrollment?: {
-    ownershipId: string;
-    resolve: () => void;
-    reject: (error: Error) => void;
-  };
+  enrollment?:
+    | {
+        ownershipId: string;
+        resolve: () => void;
+        reject: (error: Error) => void;
+      }
+    | undefined;
 };
 type IdentitySession<T extends Identity> = {
   readonly aid: string;
@@ -31,7 +34,7 @@ type IdentitySession<T extends Identity> = {
   generation: number;
   sdk?: SdkClient;
   identity?: T;
-  connecting?: Promise<void>;
+  connecting?: Promise<void> | undefined;
   subscriptions: Array<{ unsubscribe: () => unknown }>;
 };
 const REQUEST_QUEUE_FULL = "AUN_REQUEST_QUEUE_FULL";

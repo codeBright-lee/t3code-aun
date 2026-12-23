@@ -1,6 +1,6 @@
 import { AIDStore, AUNClient, type JsonObject } from "@agentunion/fastaun-browser";
 
-import { createBrowserAunRuntime } from "./browser-sdk-runtime";
+import { createBrowserAunRuntime } from "@t3tools/network-aun/client/browser-sdk-runtime";
 
 declare global {
   interface Window {

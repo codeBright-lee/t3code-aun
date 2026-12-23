@@ -1,4 +1,4 @@
-import type { SavedAunRoute } from "./route-manager";
+import type { SavedAunRoute } from "@t3tools/network-aun/client/route-manager";
 
 export function aunEnvironmentDisplayLabel(label: string, hostAid: string | undefined): string {
   return hostAid !== undefined &&

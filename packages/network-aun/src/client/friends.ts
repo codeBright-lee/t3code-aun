@@ -12,13 +12,13 @@ type View = {
   requests: readonly AunFriendRequest[];
   pending: boolean;
   error: boolean;
-  notice?: DecisionState;
+  notice?: DecisionState | undefined;
 };
 type Route = {
   view: View;
   send: Send;
-  syncRequest?: { id: string; sentAt: number };
-  decision?: { id: string; sentAt: number };
+  syncRequest?: { id: string; sentAt: number } | undefined;
+  decision?: { id: string; sentAt: number } | undefined;
 };
 
 export function createAunFriends(now = Date.now) {

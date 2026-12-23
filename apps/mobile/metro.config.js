@@ -91,7 +91,7 @@ async function prepareStreamScripts() {
     for (const [directory, files, generate] of [
       [
         "apps/mobile/src/features/connection/aun-sharing",
-        ["aun-sdk.browser.ts", "browser-sdk-runtime.ts"],
+        ["aun-sdk.browser.ts"],
         generateAunSdkScript,
       ],
       [
@@ -104,6 +104,7 @@ async function prepareStreamScripts() {
         ["preview-stream.browser.ts"],
         generatePreviewStreamScript,
       ],
+      ["packages/network-aun/src/client", ["browser-sdk-runtime.ts"], generateAunSdkScript],
       ["packages/client-runtime/src/device", ["stream.ts", "hubAccess.ts"], generateAll],
       [
         "packages/client-runtime/src/preview",

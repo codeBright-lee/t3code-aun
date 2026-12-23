@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- The WebView bridge owns its request deadlines outside an Effect runtime.
 const MAX_PENDING = 64;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_MESSAGE_LENGTH = 262_144;
@@ -12,8 +13,8 @@ export type AunNetworkMessage = Readonly<{
 export type AunClientSnapshot = Readonly<{
   enabled: boolean;
   status: "disabled" | "starting" | "connected" | "error";
-  error?: string;
-  identity?: { aid: string; deviceId: string };
+  error?: string | undefined;
+  identity?: { aid: string; deviceId: string } | undefined;
   hostKey?: number;
 }>;
 
@@ -355,5 +356,3 @@ export function createMobileAunClient() {
     },
   };
 }
-
-export const mobileAunClient = createMobileAunClient();

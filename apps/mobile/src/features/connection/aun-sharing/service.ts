@@ -4,12 +4,13 @@ import * as ExpoCrypto from "expo-crypto";
 import { toBase64url } from "@exodus/bytes/base64.js";
 import { getAunLoopbackModule } from "@t3tools/mobile-aun-loopback";
 
-import { createAunFriends } from "./friends";
-import { createAunNetwork } from "./network";
-import { createAunRouteManager } from "./route-manager";
-import { mobileAunClient } from "./sdk-bridge";
-import { createPhoneIdentityStore } from "./identity";
+import { createAunFriends } from "@t3tools/network-aun/client/friends";
+import { createAunNetwork } from "@t3tools/network-aun/client/network";
+import { createAunRouteManager } from "@t3tools/network-aun/client/route-manager";
+import { createMobileAunClient } from "@t3tools/network-aun/client/sdk-bridge";
+import { createPhoneIdentityStore } from "@t3tools/network-aun/client/identity";
 
+export const mobileAunClient = createMobileAunClient();
 export const aunFriends = createAunFriends();
 
 const AUN_ROUTE_KEY = "t3code.aun-network-route.v1";

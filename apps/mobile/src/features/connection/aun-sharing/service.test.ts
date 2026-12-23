@@ -31,8 +31,7 @@ vi.mock("@t3tools/mobile-aun-loopback", () => ({
   }),
 }));
 
-import { aunRoutes } from "./service";
-import { mobileAunClient } from "./sdk-bridge";
+import { aunRoutes, mobileAunClient } from "./service";
 
 it("WebView 重建后主动恢复全部启用路由，保留端口且不启用已关闭的环境", async () => {
   vi.useFakeTimers();

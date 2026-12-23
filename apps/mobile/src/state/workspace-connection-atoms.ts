@@ -9,7 +9,7 @@ import {
   aunEnvironmentDisplayLabel,
   aunHostAidForEnvironment,
 } from "../features/connection/aun-sharing/environment-display";
-import type { AunRouteSnapshot } from "../features/connection/aun-sharing/route-manager";
+import type { AunRouteSnapshot } from "@t3tools/network-aun/client/route-manager";
 
 export function createWorkspaceConnectionAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;

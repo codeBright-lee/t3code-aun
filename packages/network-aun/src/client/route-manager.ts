@@ -1,4 +1,4 @@
-import type { AunNetworkConfig, AunNetworkSnapshot, createAunNetwork } from "./network";
+import type { AunNetworkConfig, AunNetworkSnapshot, createAunNetwork } from "./network.ts";
 
 export type SavedAunRoute = AunNetworkConfig & {
   readonly routeId: string;

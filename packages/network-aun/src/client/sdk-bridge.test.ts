@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createMobileAunClient, parseAunHostMessage } from "./sdk-bridge";
+import { createMobileAunClient, parseAunHostMessage } from "./sdk-bridge.ts";
 
 const routeId = "route-1";
 const connectInput = (

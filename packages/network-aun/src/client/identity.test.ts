@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createPhoneIdentityStore } from "./identity";
+import { createPhoneIdentityStore } from "./identity.ts";
 
 it("为新手机生成六位小写字母数字 AID，并在并发和不同宿主间复用", async () => {
   const values = new Map<string, string>();
