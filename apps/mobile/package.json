@@ -53,7 +53,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@agentunion/fastaun-browser": "0.5.48",
+    "@agentunion/fastaun-browser": "0.5.56",
     "@clerk/expo": "catalog:",
     "@clerk/expo-native-components": "0.4.8",
     "@effect/atom-react": "catalog:",

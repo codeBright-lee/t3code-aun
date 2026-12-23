@@ -243,7 +243,7 @@
   "packageOverrides": [
     {
       "name": "@agentunion/fastaun-browser",
-      "version": "0.5.48",
+      "version": "0.5.56",
       "license": "Apache-2.0",
       "sourceUrl": "https://www.npmjs.com/package/@agentunion/fastaun-browser",
       "generatedNotice": { "licenseId": "Apache-2.0" }

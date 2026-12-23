@@ -416,5 +416,5 @@ minimumReleaseAgeExclude:
   - gt-react-native@12.0.0-samsara.15
   - gt-react@12.0.0-samsara.15
   - gt@3.0.0-samsara.16
-  - "@agentunion/fastaun-browser@0.5.48"
+  - "@agentunion/fastaun-browser@0.5.48 || 0.5.56"
   - "@agentunion/fastaun@0.5.48"

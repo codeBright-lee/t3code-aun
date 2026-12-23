@@ -98,7 +98,6 @@ describe("AUN browser SDK adapter", () => {
     const { runtime, sdk, post, identity } = setup();
     await connectCommand(runtime, 1, ROUTE_ID, { aid: identity.aid });
     expect(sdk.connect).toHaveBeenCalledWith({
-      connect_mode: "immediate",
       auto_reconnect: true,
       connection_kind: "long",
     });

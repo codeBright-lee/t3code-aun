@@ -186,6 +186,7 @@ import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./
 const sendingMessageIds = () => Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom));
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
 import { workspaceConnections } from "./workspace";
+import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 
 const message = (overrides: Partial<QueuedThreadMessage> = {}): QueuedThreadMessage => ({
   environmentId: EnvironmentId.make("secondary"),
@@ -240,6 +241,7 @@ beforeEach(() => {
   appAtomRegistry.set(state.manager.queuedMessagesByThreadKeyAtom, {});
   appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, {});
   appAtomRegistry.set(editingQueuedMessageIdsAtom, {});
+  appAtomRegistry.set(pendingThreadCreationOutcomesAtom, {});
   for (const command of [
     state.start,
     state.metadata,
@@ -546,6 +548,39 @@ describe("queued task whose launch reply is lost", () => {
         ...creation,
       },
     });
+
+  it.each([true, false])(
+    "clears delivered group startup without a parent run (shell first: %s)",
+    (shellFirst) => {
+      const groupMembers = [
+        {
+          threadId: ThreadId.make("new-thread:member:codex"),
+          label: "Codex",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        },
+      ];
+      const queued = queuedTask({ groupMembers });
+      const key = `${queued.environmentId}:${queued.threadId}`;
+      const publishShell = () =>
+        appAtomRegistry.set(state.threadShells, [
+          { ...state.thread, id: queued.threadId, groupMembers, latestRun: null, runtime: null },
+        ]);
+      const publishDelivery = () =>
+        appAtomRegistry.set(pendingThreadCreationOutcomesAtom, {
+          [key]: { kind: "delivered", message: queued },
+        });
+      startDelivery();
+      if (shellFirst) {
+        publishShell();
+        publishDelivery();
+      } else {
+        publishDelivery();
+        expect(appAtomRegistry.get(pendingThreadCreationOutcomesAtom)[key]).toBeDefined();
+        publishShell();
+      }
+      expect(appAtomRegistry.get(pendingThreadCreationOutcomesAtom)).toEqual({});
+    },
+  );
 
   /** The server creates the thread, but the launch reply is lost; the thread then shows up. */
   async function loseLaunchReply(queued: QueuedThreadMessage, edit?: string): Promise<void> {

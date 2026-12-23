@@ -698,6 +698,7 @@ const settledCreationOutcomeKeysAtom = Atom.make((get): ReadonlyArray<string> =>
       (thread) =>
         scopedThreadKey(thread.environmentId, thread.id) === threadKey &&
         (thread.latestRun !== null ||
+          thread.groupMembers !== undefined ||
           thread.runtime?.status === "failed" ||
           thread.runtime?.status === "cancelled" ||
           thread.runtime?.status === "interrupted"),

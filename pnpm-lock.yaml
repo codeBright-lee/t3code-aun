@@ -601,8 +601,8 @@ importers:
   apps/mobile:
     dependencies:
       '@agentunion/fastaun-browser':
-        specifier: 0.5.48
-        version: 0.5.48
+        specifier: 0.5.56
+        version: 0.5.56
       '@clerk/expo':
         specifier: 4.17.6
         version: 4.17.6(cf1a39caf7f249451c54204fb98d7586)
@@ -2791,8 +2791,8 @@ packages:
       typescript:
         optional: true
 
-  '@agentunion/fastaun-browser@0.5.48':
-    resolution: {integrity: sha512-mbT2OsFCD/RZ7ZXo1zqGFcpEZ3dMGmaKDvIf9dXg8CqHGjGZSS0tAKBdk3R/N/KtjdLyx7wuEscpSvaVsLep6w==}
+  '@agentunion/fastaun-browser@0.5.56':
+    resolution: {integrity: sha512-j2UOpSG4JSyYnDsuRczI5m73gu0UzuEleNRO/ZbwxPjoxNztNNt/KF5A9AJ0VhMdjXWfBXrMpFYaTuycIKGVIw==}
 
   '@agentunion/fastaun@0.5.48':
     resolution: {integrity: sha512-tuxyYg2IhBTVbM0A+6wylszOxA41cd9n8H+u5ljoL12FGRZ4giYB7EjA168wIL9fqRx0j3EWqB0krQoT1p+Ezg==}
@@ -14969,7 +14969,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@agentunion/fastaun-browser@0.5.48':
+  '@agentunion/fastaun-browser@0.5.56':
     dependencies:
       '@noble/curves': 2.4.0
       yaml: 2.9.0

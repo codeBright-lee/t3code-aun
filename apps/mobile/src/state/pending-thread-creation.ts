@@ -79,10 +79,10 @@ export function resolvePendingThreadCreation(input: {
     terminalStatus === "interrupted"
   )
     return null;
-  // Message delivery can precede startup; wait for turn timing before replacing the preparing pill.
+  // Independent groups have no parent run; their persisted prompt completes creation.
   if (
     detail !== null &&
-    latestRun !== undefined &&
+    (latestRun !== undefined || creation.message.creation?.groupMembers !== undefined) &&
     !isPendingThreadCreationVisible({
       creationMessageId: creation.message.messageId,
       loadedMessageIds: detail.messages.map((message) => message.id),

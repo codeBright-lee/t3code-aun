@@ -57,7 +57,7 @@ export function createAunRouteManager(dependencies: {
   const networks = new Map<string, ReturnType<typeof createAunNetwork>>();
   const signals = new Map<string, AbortSignal | undefined>();
   const generations = new Map<string, number>();
-  const restoring = new Map<string, Promise<string | undefined>>();
+  const starting = new Map<string, Promise<string | undefined>>();
   const errors = new Map<string, string>();
   const subscribers = new Set<() => void>();
   let loaded = false;
@@ -92,6 +92,17 @@ export function createAunRouteManager(dependencies: {
       networks.set(routeId, network);
     }
     return network;
+  };
+  const startNetwork = (
+    routeId: string,
+    network: ReturnType<typeof createAunNetwork>,
+    config: AunNetworkConfig,
+  ) => {
+    const pending = network.start(config).finally(() => {
+      if (starting.get(routeId) === pending) starting.delete(routeId);
+    });
+    starting.set(routeId, pending);
+    return pending;
   };
   const persist = () => {
     publish();
@@ -135,11 +146,7 @@ export function createAunRouteManager(dependencies: {
     if (!route?.enabled) return undefined;
     const network = getNetwork(route.routeId, route.phoneAid);
     if (network.getSnapshot().status === "ready") return network.getSnapshot().origin;
-    let pending = restoring.get(routeId);
-    if (!pending) {
-      pending = network.start(route).finally(() => restoring.delete(routeId));
-      restoring.set(routeId, pending);
-    }
+    const pending = starting.get(routeId) ?? startNetwork(routeId, network, route);
     return pending;
   };
   const findByEnvironment = (environmentId: string) =>
@@ -205,10 +212,15 @@ export function createAunRouteManager(dependencies: {
       const routeId = existing?.routeId ?? dependencies.createId();
       if (!existing && saved.has(routeId)) throw new Error("Duplicate saved AUN route id");
       const network = getNetwork(routeId, input.phoneAid);
+      let pending = starting.get(routeId);
+      while (pending) {
+        await pending.catch(() => undefined);
+        pending = starting.get(routeId);
+      }
       const generation = (generations.get(routeId) ?? 0) + 1;
       generations.set(routeId, generation);
       signals.set(routeId, input.signal);
-      const origin = await network.start({
+      const origin = await startNetwork(routeId, network, {
         phoneAid: input.phoneAid,
         hostAid: input.hostAid,
         hostDeviceId: input.hostDeviceId,

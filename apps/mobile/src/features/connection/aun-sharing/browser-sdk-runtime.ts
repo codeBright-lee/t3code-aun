@@ -1,11 +1,7 @@
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Identity = { aid: string; deviceId: string; isPrivateKeyValid: () => boolean };
 type SdkClient = {
-  connect: (options: {
-    connect_mode: "immediate";
-    auto_reconnect: true;
-    connection_kind: "long";
-  }) => Promise<unknown>;
+  connect: (options: { auto_reconnect: true; connection_kind: "long" }) => Promise<unknown>;
   close: () => Promise<unknown>;
   bindOwneraid: (aid: string, options: { batchId: string }) => Promise<unknown>;
   checkOwnershipConsensus: (
@@ -176,7 +172,6 @@ export function createBrowserAunRuntime<T extends Identity>({
           }),
         ];
         await sdk.connect({
-          connect_mode: "immediate",
           auto_reconnect: true,
           connection_kind: "long",
         });

@@ -38,6 +38,19 @@
         "image": "macos-tahoe-26.6-xcode-27.1"
       }
     },
+    "aun": {
+      "extends": "preview",
+      "env": {
+        "APP_VARIANT": "development",
+        "MOBILE_VERSION_POLICY": "fingerprint",
+        "T3CODE_MOBILE_UPDATES_ENABLED": "1",
+        "T3CODE_MOBILE_APP_NAME": "53-code-aun",
+        "T3CODE_MOBILE_EXPO_SLUG": "t3-code-aun",
+        "T3CODE_MOBILE_UPDATE_CHANNEL": "aun"
+      },
+      "channel": "aun",
+      "autoIncrement": true
+    },
     "preview:dev": {
       "corepack": true,
       "env": {

@@ -108,6 +108,64 @@ describe("resolvePendingThreadCreation", () => {
     ).toBe(pending);
   });
 
+  it("releases a delivered group after its prompt arrives without waiting for a parent run", () => {
+    const message: QueuedThreadMessage = {
+      ...creation,
+      creation: {
+        ...creation.creation!,
+        groupMembers: [
+          {
+            threadId: ThreadId.make("thread-1:member:codex"),
+            label: "Codex",
+            modelSelection: creation.modelSelection!,
+          },
+        ],
+      },
+    };
+    const delivered: PendingThreadCreation = {
+      message,
+      outcome: { kind: "delivered", message },
+    };
+    expect(
+      resolvePendingThreadCreation({
+        threadKey,
+        pending: delivered,
+        previous: pending,
+        detail: { messages: [], runs: [] },
+      }),
+    ).toBe(delivered);
+    for (const current of [delivered, { message, outcome: null }, null]) {
+      expect(
+        resolvePendingThreadCreation({
+          threadKey,
+          pending: current,
+          previous: delivered,
+          detail: { messages: [prompt], runs: [] },
+        }),
+      ).toBeNull();
+    }
+    expect(
+      resolvePendingThreadCreation({
+        threadKey,
+        pending: null,
+        previous: { message, outcome: null },
+        detail: { messages: [prompt], runs: [] },
+      }),
+    ).toBeNull();
+    const failed: PendingThreadCreation = {
+      message,
+      outcome: { kind: "failed", message, reason: "Group creation failed" },
+    };
+    expect(
+      resolvePendingThreadCreation({
+        threadKey,
+        pending: failed,
+        previous: delivered,
+        detail: { messages: [prompt], runs: [] },
+      }),
+    ).toBe(failed);
+  });
+
   it("preserves rejected task recovery", () => {
     const failed: PendingThreadCreation = {
       message: creation,

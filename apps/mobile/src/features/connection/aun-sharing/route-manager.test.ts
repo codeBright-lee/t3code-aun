@@ -51,6 +51,22 @@ function fixture(initial: string | null = JSON.stringify(legacyRoute)) {
   return { manager, networks, read: () => value };
 }
 
+function blockNextStart(network: ReturnType<typeof makeNetwork>) {
+  let markStarted!: () => void;
+  let finish!: (origin: string) => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  network.start.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+        markStarted();
+      }),
+  );
+  return { started, finish: (origin: string) => finish(origin) };
+}
+
 describe("Android AUN peer routes", () => {
   it("订阅者在通知中重新订阅时，每次状态变化只通知一次", async () => {
     const { manager } = fixture(null);
@@ -165,6 +181,56 @@ describe("Android AUN peer routes", () => {
     expect(f.networks.get("route-1")?.start).toHaveBeenCalledWith(
       expect.not.objectContaining({ routeFor: "environment-239" }),
     );
+  });
+
+  it("waits for restore to finish before starting a scan on the same route", async () => {
+    const f = fixture();
+    await f.manager.load();
+    await f.manager.canUseOrigin("http://127.0.0.1:42815");
+    const network = f.networks.get("route-1")!;
+    const blocked = blockNextStart(network);
+
+    const restoring = f.manager.restore();
+    await blocked.started;
+    const connecting = f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: legacyRoute.hostAid,
+      hostDeviceId: legacyRoute.hostDeviceId,
+      ownershipId: "scan-ownership",
+    });
+    await Promise.resolve();
+    const startsBeforeRestoreFinishes = network.start.mock.calls.length;
+
+    blocked.finish("http://127.0.0.1:42815");
+    await Promise.all([restoring, connecting]);
+
+    expect(startsBeforeRestoreFinishes).toBe(1);
+    expect(network.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets foreground restore join an in-progress scan on the same route", async () => {
+    const f = fixture();
+    await f.manager.load();
+    await f.manager.canUseOrigin("http://127.0.0.1:42815");
+    const network = f.networks.get("route-1")!;
+    const blocked = blockNextStart(network);
+
+    const connecting = f.manager.connect({
+      phoneAid: legacyRoute.phoneAid,
+      hostAid: legacyRoute.hostAid,
+      hostDeviceId: legacyRoute.hostDeviceId,
+      ownershipId: "scan-ownership",
+    });
+    await blocked.started;
+    const restoring = f.manager.restore();
+    await Promise.resolve();
+    const startsBeforeScanFinishes = network.start.mock.calls.length;
+
+    blocked.finish("http://127.0.0.1:42815");
+    await Promise.all([restoring, connecting]);
+
+    expect(startsBeforeScanFinishes).toBe(1);
+    expect(network.start).toHaveBeenCalledOnce();
   });
 
   it("does not expose a saved loopback route when its listener cannot be restored", async () => {
