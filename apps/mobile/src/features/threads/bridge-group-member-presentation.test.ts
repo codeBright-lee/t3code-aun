@@ -51,7 +51,7 @@ it.each([
         stopBlocksPromotion: input.stopBlocksPromotion === true,
       },
     ],
-  } as ThreadQueueWorkflowState;
+  } as unknown as ThreadQueueWorkflowState;
   const submission = groupMemberQueuedSubmission(target, input.missing ? "gone" : "queued", queue);
   if (input.expected === null) {
     expect(submission).toBeNull();
