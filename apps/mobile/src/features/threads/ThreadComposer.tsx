@@ -891,17 +891,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </Text>
             </View>
           ) : null}
-          {sendPresentation.offersFollowUpChoice ? (
-            <View className="flex-row justify-end px-2 pb-1">
-              <Button
-                label={gt`Insert into current turn`}
-                accessibilityHint={sendBlockedReason ?? undefined}
-                size="compact"
-                disabled={!canSend}
-                onPress={() => void handleSend("steer")}
-              />
-            </View>
-          ) : null}
           <View
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
