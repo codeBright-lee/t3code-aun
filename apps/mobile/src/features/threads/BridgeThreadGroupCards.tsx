@@ -109,16 +109,19 @@ function BridgeThreadGroupMemberCard(props: {
       ? gt`未完成`
       : presentation.status === "queued"
         ? gt`排队中`
-        : presentation.status === "preparing"
-          ? gt`启动中`
-          : presentation.status === "running"
-            ? gt`运行中`
-            : presentation.status === "waiting"
-              ? gt`需要确认`
-              : presentation.status === "completed"
-                ? gt`已完成`
-                : gt`已停止`;
+        : presentation.status === "paused"
+          ? gt`Queue paused`
+          : presentation.status === "preparing"
+            ? gt`启动中`
+            : presentation.status === "running"
+              ? gt`运行中`
+              : presentation.status === "waiting"
+                ? gt`需要确认`
+                : presentation.status === "completed"
+                  ? gt`已完成`
+                  : gt`已停止`;
   const isActive = presentation.status === "preparing" || presentation.status === "running";
+  const isQueued = presentation.status === "queued" || presentation.status === "paused";
   const canStop = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const stop = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
   const cancelQueued = useAtomCommand(threadEnvironment.cancelQueuedRun, { reportFailure: false });
@@ -148,7 +151,7 @@ function BridgeThreadGroupMemberCard(props: {
         >
           {statusLabel}
         </Text>
-        {presentation.status === "queued" && presentation.runId !== null ? (
+        {isQueued && presentation.runId !== null ? (
           <Menu
             accessibilityLabel={gt`Actions for queued message ${{ number: 1 }}`}
             actions={[
@@ -198,6 +201,10 @@ function BridgeThreadGroupMemberCard(props: {
             <T>Waiting for the Agent's reply…</T>
           </Text>
         </View>
+      ) : presentation.status === "paused" ? (
+        <Text className="text-xs text-foreground-muted">
+          <T>This message is paused and has not been sent.</T>
+        </Text>
       ) : presentation.status === "queued" ? (
         <Text className="text-xs text-foreground-muted">
           <T>This message is queued for this Agent.</T>
@@ -229,11 +236,13 @@ function BridgeThreadGroupMemberCard(props: {
           <T>This Agent is waiting for input.</T>
         </Text>
       ) : null}
-      {(isActive || presentation.status === "waiting" || presentation.status === "queued") &&
+      {(isActive || presentation.status === "waiting" || isQueued) &&
       presentation.runId !== null ? (
         <Button
-          label={gt`Stop Agent`}
-          accessibilityLabel={gt`Stop ${{ label: props.member.label }}`}
+          label={isQueued ? gt`Remove queued message` : gt`Stop Agent`}
+          accessibilityLabel={
+            isQueued ? gt`Remove queued message` : gt`Stop ${{ label: props.member.label }}`
+          }
           disabled={!canStop || stopping}
           loading={stopping}
           size="compact"
@@ -250,10 +259,12 @@ function BridgeThreadGroupMemberCard(props: {
               environmentId: props.environmentId,
               input: { threadId: props.member.threadId, runId: RunId.make(presentation.runId!) },
             };
-            void (presentation.status === "queued" ? cancelQueued(target) : stop(target))
+            void (isQueued ? cancelQueued(target) : stop(target))
               .then((result) => {
                 if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-                  setStopError(gt`Could not stop agent`);
+                  setStopError(
+                    isQueued ? gt`Could not remove queued message` : gt`Could not stop agent`,
+                  );
               })
               .finally(() => setStopping(false));
           }}

@@ -11355,11 +11355,9 @@
   "7e1dfa006cfc266b": "Remover",
   "88fd7892a67d9bac": "Abre esta mensagem no editor de mensagens para edição",
   "79dc8f0e03d92a29": "Editando",
-  "b5e9dcc6e500bf20": ["Enviar agora, mensagem da fila ", ["number"]],
   "9ebb6f7648b9bd30": "Na fila",
   "2ef0a0cae25e2ffd": "Fila pausada",
   "62180f6d3648fd2f": "Nenhuma mensagem aguardando nesta fila.",
-  "d506b798402041ab": "Enviar agora",
   "93588122692ad0be": "Abrindo thread…",
   "9950fe1527269349": "Ambiente não adicionado",
   "1ff116090cdf42cb": "Adicione-o para abrir esta thread.",
@@ -12875,5 +12873,8 @@
   "91152b756baaa112": "Aguardando a resposta do agente…",
   "1da5115cd9a1df13": "Esta mensagem está na fila deste agente.",
   "d3bc72e415f8a84c": "Este agente está aguardando uma resposta.",
-  "7563f0f1cfb64f9a": "Inserir no turno atual"
+  "7563f0f1cfb64f9a": "Inserir no turno atual",
+  "79439ef13d052933": "Fila pausada",
+  "237495fbfce302df": "Não foi possível remover a mensagem da fila",
+  "9940196f44df40ad": "Esta mensagem está pausada e ainda não foi enviada."
 }

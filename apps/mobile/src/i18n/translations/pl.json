@@ -12359,11 +12359,9 @@
   "7e1dfa006cfc266b": "Usuń",
   "88fd7892a67d9bac": "Otwiera tę wiadomość w composerze do edycji",
   "79dc8f0e03d92a29": "Edytowanie",
-  "b5e9dcc6e500bf20": ["Wyślij teraz, wiadomość w kolejce ", ["number"]],
   "9ebb6f7648b9bd30": "W kolejce",
   "2ef0a0cae25e2ffd": "Kolejka wstrzymana",
   "62180f6d3648fd2f": "Brak wiadomości czekających w tej kolejce.",
-  "d506b798402041ab": "Wyślij teraz",
   "93588122692ad0be": "Otwieranie wątku…",
   "9950fe1527269349": "Nie dodano środowiska",
   "1ff116090cdf42cb": "Dodaj je, aby otworzyć ten wątek.",
@@ -13919,5 +13917,8 @@
   "91152b756baaa112": "Oczekiwanie na odpowiedź agenta…",
   "1da5115cd9a1df13": "Ta wiadomość jest w kolejce tego agenta.",
   "d3bc72e415f8a84c": "Ten agent oczekuje na odpowiedź.",
-  "7563f0f1cfb64f9a": "Wstaw do bieżącej tury"
+  "7563f0f1cfb64f9a": "Wstaw do bieżącej tury",
+  "79439ef13d052933": "Kolejka wstrzymana",
+  "237495fbfce302df": "Nie udało się usunąć wiadomości z kolejki",
+  "9940196f44df40ad": "Ta wiadomość jest wstrzymana i nie została jeszcze wysłana."
 }

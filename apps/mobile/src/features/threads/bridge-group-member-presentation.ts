@@ -49,6 +49,7 @@ type GroupRun = {
   readonly id: string;
   readonly userMessageId: string;
   readonly status: OrchestrationV2RunStatus;
+  readonly queueHeld?: boolean;
 };
 
 type GroupTurnItem = {
@@ -78,6 +79,7 @@ export function groupMemberUserInputSubmission(
 export type BridgeGroupMemberStatus =
   | "failed"
   | "queued"
+  | "paused"
   | "preparing"
   | "running"
   | "waiting"
@@ -137,7 +139,9 @@ export function resolveBridgeGroupMemberPresentation(input: {
       : run.status === "preparing"
         ? "preparing"
         : run.status === "queued"
-          ? "queued"
+          ? run.queueHeld === true
+            ? "paused"
+            : "queued"
           : run.status === "starting" || run.status === "running"
             ? "running"
             : run.status === "completed"

@@ -11352,11 +11352,9 @@
   "7e1dfa006cfc266b": "Quitar",
   "88fd7892a67d9bac": "Abre este mensaje en el cuadro de mensaje para editarlo",
   "79dc8f0e03d92a29": "Editando",
-  "b5e9dcc6e500bf20": ["Enviar ahora, mensaje en cola ", ["number"]],
   "9ebb6f7648b9bd30": "En cola",
   "2ef0a0cae25e2ffd": "Cola en pausa",
   "62180f6d3648fd2f": "No hay mensajes esperando en esta cola.",
-  "d506b798402041ab": "Enviar ahora",
   "93588122692ad0be": "Abriendo hilo…",
   "9950fe1527269349": "Entorno no añadido",
   "1ff116090cdf42cb": "Añádelo para abrir este hilo.",
@@ -12883,5 +12881,8 @@
   "91152b756baaa112": "Esperando la respuesta del agente…",
   "1da5115cd9a1df13": "Este mensaje está en la cola de este agente.",
   "d3bc72e415f8a84c": "Este agente está esperando una respuesta.",
-  "7563f0f1cfb64f9a": "Insertar en el turno actual"
+  "7563f0f1cfb64f9a": "Insertar en el turno actual",
+  "79439ef13d052933": "Cola en pausa",
+  "237495fbfce302df": "No se pudo eliminar el mensaje en cola",
+  "9940196f44df40ad": "Este mensaje está en pausa y aún no se ha enviado."
 }

@@ -11398,11 +11398,9 @@
   "7e1dfa006cfc266b": "Supprimer",
   "88fd7892a67d9bac": "Ouvre ce message dans la zone de saisie pour le modifier",
   "79dc8f0e03d92a29": "En cours de modification",
-  "b5e9dcc6e500bf20": ["Envoyer maintenant le message en file d’attente ", ["number"]],
   "9ebb6f7648b9bd30": "En file d’attente",
   "2ef0a0cae25e2ffd": "File d’attente en pause",
   "62180f6d3648fd2f": "Aucun message en attente dans cette file.",
-  "d506b798402041ab": "Envoyer maintenant",
   "93588122692ad0be": "Ouverture du fil…",
   "9950fe1527269349": "Environnement non ajouté",
   "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
@@ -12928,5 +12926,8 @@
   "91152b756baaa112": "En attente de la réponse de l’agent…",
   "1da5115cd9a1df13": "Ce message est dans la file d’attente de cet agent.",
   "d3bc72e415f8a84c": "Cet agent attend une réponse.",
-  "7563f0f1cfb64f9a": "Insérer dans le tour en cours"
+  "7563f0f1cfb64f9a": "Insérer dans le tour en cours",
+  "79439ef13d052933": "File en pause",
+  "237495fbfce302df": "Impossible de retirer le message de la file",
+  "9940196f44df40ad": "Ce message est en pause et n’a pas encore été envoyé."
 }

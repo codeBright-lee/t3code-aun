@@ -11391,11 +11391,9 @@
   "7e1dfa006cfc266b": "Entfernen",
   "88fd7892a67d9bac": "Öffnet diese Nachricht zum Bearbeiten im Eingabefeld",
   "79dc8f0e03d92a29": "Wird bearbeitet",
-  "b5e9dcc6e500bf20": ["Jetzt senden, eingereihte Nachricht ", ["number"]],
   "9ebb6f7648b9bd30": "Eingereiht",
   "2ef0a0cae25e2ffd": "Warteschlange pausiert",
   "62180f6d3648fd2f": "Keine wartenden Nachrichten in dieser Warteschlange.",
-  "d506b798402041ab": "Jetzt senden",
   "93588122692ad0be": "Thread wird geöffnet…",
   "9950fe1527269349": "Umgebung nicht hinzugefügt",
   "1ff116090cdf42cb": "Füge sie hinzu, um diesen Thread zu öffnen.",
@@ -12920,5 +12918,8 @@
   "91152b756baaa112": "Warte auf die Antwort des Agenten…",
   "1da5115cd9a1df13": "Diese Nachricht steht für diesen Agenten in der Warteschlange.",
   "d3bc72e415f8a84c": "Dieser Agent wartet auf eine Eingabe.",
-  "7563f0f1cfb64f9a": "In aktuellen Durchgang einfügen"
+  "7563f0f1cfb64f9a": "In aktuellen Durchgang einfügen",
+  "79439ef13d052933": "Warteschlange pausiert",
+  "237495fbfce302df": "Nachricht konnte nicht aus der Warteschlange entfernt werden",
+  "9940196f44df40ad": "Diese Nachricht ist pausiert und wurde noch nicht gesendet."
 }

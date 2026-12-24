@@ -231,3 +231,23 @@ it("distinguishes a failed delivery from a member's queued message", () => {
     userInputs: [],
   });
 });
+
+it.each([
+  { queueHeld: true, status: "queued", expected: "paused" },
+  { queueHeld: false, status: "queued", expected: "queued" },
+  { queueHeld: true, status: "cancelled", expected: "stopped" },
+] as const)(
+  "shows held member queues accurately: $status / $queueHeld",
+  ({ queueHeld, status, expected }) => {
+    const run = { id: "held-run", userMessageId: "member-message", status, queueHeld };
+    const presentation = resolveBridgeGroupMemberPresentation({
+      messageId: "member-message",
+      delivery: undefined,
+      runs: [run, { id: "newer-run", userMessageId: "newer-message", status: "completed" }],
+      turnItems: [],
+      approvals: [],
+    });
+    expect(presentation.status).toBe(expected);
+    expect(presentation.runId).toBe("held-run");
+  },
+);
