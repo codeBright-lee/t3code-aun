@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   readBridgeAgentCatalog,
+  readBridgeAgents,
   bridgeAgentPrompt,
   readBridgeAgentPrompt,
   splitBridgeAgentReplies,
@@ -173,4 +174,30 @@ describe("共享桌面多 Agent", () => {
       splitBridgeAgentReplies(`[${peers[0]}] \`\`\`txt\n[${peers[1]}] 代码示例\n\`\`\``, agents),
     ).toHaveLength(1);
   });
+});
+
+it("独立共享 Agent 无需聚合模型也能列出历史分组", () => {
+  expect(
+    readBridgeAgents({
+      providerInstances: { bridge_doubao: settings.providerInstances.bridge_doubao },
+    }),
+  ).toEqual([{ aid: peers[0], label: "豆包", instanceId: "bridge_doubao" }]);
+  expect(readBridgeAgents(undefined)).toEqual([]);
+  expect(
+    readBridgeAgents({
+      providerInstances: {
+        disabled: { ...settings.providerInstances.bridge_doubao, enabled: false },
+        invalid: instance(["--peer", "invalid"], "冒名豆包"),
+        group: settings.providerInstances.bridge_all,
+      },
+    }),
+  ).toEqual([]);
+  expect(
+    readBridgeAgents({
+      providerInstances: {
+        a: settings.providerInstances.bridge_doubao,
+        b: settings.providerInstances.bridge_doubao,
+      },
+    }),
+  ).toEqual([]);
 });

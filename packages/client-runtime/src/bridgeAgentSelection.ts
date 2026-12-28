@@ -95,6 +95,29 @@ export function readBridgeAgentCatalog(
   return { instanceId: ProviderInstanceId.make("bridge_all"), agents };
 }
 
+export function readBridgeAgents(
+  settings: Parameters<typeof readBridgeAgentCatalog>[0],
+): ReadonlyArray<BridgeAgent> {
+  const candidates = Object.entries(settings?.providerInstances ?? {}).flatMap(([id, instance]) => {
+    const args = bridgeArgs(instance.config);
+    return instance.driver === "acpRegistry" &&
+      instance.enabled !== false &&
+      args?.[1] === "--peer" &&
+      aidPattern.test(args[2]!)
+      ? [
+          {
+            aid: args[2]!,
+            instanceId: ProviderInstanceId.make(id),
+            label: instance.displayName ?? args[2]!,
+          },
+        ]
+      : [];
+  });
+  return candidates.filter(
+    (agent) => candidates.filter((other) => other.aid === agent.aid).length === 1,
+  );
+}
+
 export function readBridgeAgentPrompt(text: string, agents?: ReadonlyArray<BridgeAgent>) {
   const match = /^\/to[ \t]+([^\r\n]+)\r?\n/.exec(text);
   if (!match) return null;

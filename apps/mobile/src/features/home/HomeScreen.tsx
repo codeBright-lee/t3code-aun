@@ -1,3 +1,5 @@
+import { BridgeSessionHistory } from "../threads/BridgeSessionHistory";
+import type { OpenThread } from "./HostPressurePill";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -135,6 +137,7 @@ interface HomeScreenProps {
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  readonly onOpenThread: OpenThread;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -656,8 +659,25 @@ export function HomeScreen(props: HomeScreenProps) {
       : (props.savedConnectionsById[props.selectedEnvironmentId]?.environmentLabel ??
         "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const history = (
+    <BridgeSessionHistory
+      visible={props.visible && props.searchQuery.trim().length === 0}
+      environmentIds={searchEnvironmentIds}
+      projects={
+        v2ScopedProjectGroup === null
+          ? props.projects
+          : props.projects.filter((project) =>
+              v2ScopedProjectGroup.projectRefs.some(
+                (ref) =>
+                  ref.environmentId === project.environmentId && ref.projectId === project.id,
+              ),
+            )
+      }
+      onOpenThread={props.onOpenThread}
+    />
+  );
 
-  if (!hasAnyThreads) {
+  if (!hasAnyThreads && props.projects.length === 0) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -710,6 +730,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      {history}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -772,19 +793,6 @@ export function HomeScreen(props: HomeScreenProps) {
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     );
-
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
-    return (
-      <ScreenContent surface="screen">
-        <View
-          className="flex-1 items-center justify-center px-4"
-          style={{ paddingBottom: insets.bottom }}
-        >
-          {v2ListEmpty}
-        </View>
-      </ScreenContent>
-    );
-  }
 
   return (
     <View className={containerClassName}>
