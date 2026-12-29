@@ -1,3 +1,4 @@
+import { useAtom } from "@effect/atom-react";
 import { readBridgeAgents, type BridgeAgent } from "@t3tools/client-runtime/bridge-agent-selection";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -8,9 +9,11 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type EnvironmentId,
+  type ProjectId,
   type ServerConfig,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -41,6 +44,17 @@ import type { OpenThread } from "../home/HostPressurePill";
 const PAGE_SIZE = 12;
 const REFRESH_AFTER_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+
+// Navigation can unmount either history list; keep disclosure for this app session.
+const computerExpanded = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(false).pipe(Atom.keepAlive),
+);
+const historyProject = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make<ProjectId | null>(null).pipe(Atom.keepAlive),
+);
+const agentDisclosure = Atom.family((_key: string) =>
+  Atom.make({ expanded: false, showSettled: false, visibleCount: PAGE_SIZE }).pipe(Atom.keepAlive),
+);
 
 function updatedTime(session: BridgeHistorySession): number {
   const time = session.updatedAt === null ? NaN : Date.parse(session.updatedAt);
@@ -84,8 +98,8 @@ function EnvironmentHistory(props: {
 }) {
   const gt = useGT();
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
-  const [expanded, setExpanded] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState(props.projects[0]!.id);
+  const [expanded, setExpanded] = useAtom(computerExpanded(props.environmentId));
+  const [selectedProjectId, setSelectedProjectId] = useAtom(historyProject(props.environmentId));
   const project =
     props.projects.find((project) => project.id === selectedProjectId) ?? props.projects[0]!;
   const settleAfterDays = resolveProjectSettings(props.config.settings, project.id).settings
@@ -174,10 +188,10 @@ function AgentHistory(props: {
   const importSession = useAtomCommand(serverEnvironment.importAcpRegistrySession, {
     reportFailure: false,
   });
-  const [expanded, setExpanded] = useState(false);
+  const [{ expanded, showSettled, visibleCount }, setDisclosure] = useAtom(
+    agentDisclosure(JSON.stringify([props.environmentId, props.cacheKey])),
+  );
   const [directory, setDirectory] = useState<BridgeHistoryDirectory | null>(null);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [showSettled, setShowSettled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -205,6 +219,9 @@ function AgentHistory(props: {
     cursor !== null ||
     (showSettled && visibleCount < settled.length);
 
+  const revealPage = () => {
+    setDisclosure((value) => ({ ...value, visibleCount: value.visibleCount + PAGE_SIZE }));
+  };
   const remember = async (next: BridgeHistoryDirectory) => {
     setDirectory(next);
     await saveBridgeHistory(props.environmentId, props.cacheKey, next).catch(() => undefined);
@@ -246,7 +263,7 @@ function AgentHistory(props: {
         );
         for (const session of result.value.sessions) merged.set(session.sessionId, session);
         const nextCursor = result.value.longNextCursor ?? result.value.nextCursor;
-        if (more) setVisibleCount((count) => count + PAGE_SIZE);
+        if (more) revealPage();
         await remember({
           sessions: [...merged.values()].sort((left, right) => {
             const difference = updatedTime(right) - updatedTime(left);
@@ -266,13 +283,17 @@ function AgentHistory(props: {
       if (!controller.signal.aborted) setLoading(false);
     }
   };
-  const refreshDirectory = useEffectEvent(() => {
-    if (visibleCount <= PAGE_SIZE && !showSettled) void load("open");
+  const refreshDirectory = useEffectEvent((opening = false) => {
+    if (opening || (visibleCount <= PAGE_SIZE && !showSettled)) void load("open");
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the external desktop directory only while this group and the app are visible
   useEffect(() => {
     if (!expanded || !props.canList) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) refreshDirectory(true);
+    });
     const refresh = () => {
       if (AppState.currentState === "active") refreshDirectory();
     };
@@ -281,6 +302,7 @@ function AgentHistory(props: {
     });
     const timer = setInterval(refresh, 30_000);
     return () => {
+      active = false;
       clearInterval(timer);
       subscription.remove();
       request.current?.abort();
@@ -350,7 +372,7 @@ function AgentHistory(props: {
 
   const showMore = () => {
     if (visibleCount < recent.length || (showSettled && visibleCount < settled.length)) {
-      setVisibleCount((count) => count + PAGE_SIZE);
+      revealPage();
     } else if (cursor !== null) {
       void load("more");
     }
@@ -388,11 +410,8 @@ function AgentHistory(props: {
         accessibilityLabel={props.agent.label}
         onPress={() => {
           if (expanded) setLoading(false);
-          else {
-            endReached.current = false;
-            void load("open");
-          }
-          setExpanded((value) => !value);
+          endReached.current = false;
+          setDisclosure((value) => ({ ...value, expanded: !value.expanded }));
         }}
         className="min-h-11 flex-row items-center gap-2 px-2"
       >
@@ -427,13 +446,17 @@ function AgentHistory(props: {
                     accessibilityRole="button"
                     accessibilityState={{ expanded: showSettled }}
                     className="min-h-11 flex-row items-center gap-2 px-2"
-                    onPress={() => setShowSettled((value) => !value)}
+                    onPress={() =>
+                      setDisclosure((value) => ({ ...value, showSettled: !value.showSettled }))
+                    }
                   >
                     <AppText accessible={false} className="text-foreground-muted">
                       {showSettled ? "▾" : "▸"}
                     </AppText>
                     <AppText className="text-sm text-foreground-muted">
-                      {gt({ context: "thread list section" })`Settled`} ({settled.length})
+                      {props.agent.label} · {gt({ context: "thread list section" })`Settled`} (
+                      {settled.length}
+                      {cursor === null ? "" : "+"})
                     </AppText>
                   </Pressable>
                 ) : null}

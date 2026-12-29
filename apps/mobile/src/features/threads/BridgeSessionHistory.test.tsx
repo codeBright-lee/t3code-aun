@@ -1,5 +1,7 @@
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ProjectId, ThreadId, type ServerConfig } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -168,19 +170,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function fixture() {
+function fixture(registry = AtomRegistry.make()) {
   const container = document.createElement("div");
   const root = createRoot(container);
   const open = vi.fn();
   const render = (visible = true) =>
     act(() =>
       root.render(
-        <BridgeSessionHistory
-          projects={projects}
-          environmentIds={[environmentId]}
-          visible={visible}
-          onOpenThread={open}
-        />,
+        <RegistryContext.Provider value={registry}>
+          <BridgeSessionHistory
+            projects={projects}
+            environmentIds={[environmentId]}
+            visible={visible}
+            onOpenThread={open}
+          />
+        </RegistryContext.Provider>,
       ),
     );
   const click = async (label: string) => {
@@ -268,7 +272,6 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
     expect(state.list).toHaveBeenCalledTimes(2);
     await f.click(".246");
     expect(f.container.textContent).toContain("豆包");
-    await f.click("豆包");
     expect(f.container.textContent).toContain("更早的讨论");
     await f.click("WorkBuddy");
     expect(state.list).toHaveBeenCalledTimes(3);
@@ -282,8 +285,10 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
   }
 });
 
-it("sorts recent conversations newest first and folds older conversations under Settled", async () => {
-  const f = fixture();
+it("restores the expanded agent and its own settled history after leaving and returning", async () => {
+  const registry = AtomRegistry.make();
+  const f = fixture(registry);
+  const back = fixture(registry);
   const old = "2026-12-21T12:00:00Z";
   const recent = "2026-12-29T11:59:00Z";
   try {
@@ -297,18 +302,40 @@ it("sorts recent conversations newest first and folds older conversations under 
         nextCursor: null,
       },
     });
+    state.list.mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        sessions: [
+          { ...session, sessionId: "only-workbuddy", title: "WorkBuddy 的旧对话", updatedAt: old },
+        ],
+        nextCursor: null,
+      },
+    });
     f.render();
     await f.click(".246");
+    await f.click("WorkBuddy");
+    expect(f.container.textContent).toContain("WorkBuddy · Settled (1)");
+    await f.click("WorkBuddy");
     await f.click("豆包");
     const buttons = [...f.container.querySelectorAll("button")];
     expect(buttons.findIndex((button) => button.textContent === "最新")).toBeLessThan(
-      buttons.findIndex((button) => button.textContent?.includes("Settled")),
+      buttons.findIndex((button) => button.textContent?.includes("豆包 · Settled (1)")),
     );
     expect(f.container.textContent).not.toContain("较早");
     await f.click("Settled");
     expect(f.container.textContent).toContain("较早");
+    await f.click("较早");
+    expect(f.open).toHaveBeenCalledWith({ environmentId, threadId: "imported" });
+    f.render(false);
+    back.render();
+    await act(async () => {});
+    expect(back.container.textContent).toContain("较早");
+    expect(back.container.textContent).not.toContain("WorkBuddy 的旧对话");
+    expect(state.list).toHaveBeenCalledTimes(2);
   } finally {
     f.close();
+    back.close();
+    registry.dispose();
   }
 });
 
