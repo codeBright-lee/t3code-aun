@@ -54,12 +54,18 @@ vi.mock("react-native", () => ({
     children,
     onPress,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress: () => void;
-    accessibilityLabel: string;
+    accessibilityLabel?: string;
+    accessibilityState?: { expanded: boolean };
   }) => (
-    <button aria-label={accessibilityLabel} onClick={onPress}>
+    <button
+      aria-label={accessibilityLabel}
+      aria-expanded={accessibilityState?.expanded}
+      onClick={onPress}
+    >
       {children}
     </button>
   ),
@@ -144,7 +150,8 @@ function fixture() {
     );
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === label || button.getAttribute("aria-label") === label,
+      (button) =>
+        button.textContent?.includes(label) || button.getAttribute("aria-label") === label,
     );
     expect(button).toBeDefined();
     await act(async () => button!.click());
@@ -156,6 +163,10 @@ it("shows two agent groups, imports into the selected environment/project, then 
   const f = fixture();
   try {
     f.render();
+    expect(f.container.textContent).toContain(".246");
+    expect(f.container.textContent).not.toContain("豆包");
+    expect(f.container.textContent).not.toContain("WorkBuddy");
+    await f.click(".246");
     expect(f.container.textContent).toContain("豆包");
     expect(f.container.textContent).toContain("WorkBuddy");
     expect(state.list).not.toHaveBeenCalled();
@@ -191,6 +202,7 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
       value: { sessions: [session], nextCursor: "page2" },
     });
     f.render();
+    await f.click(".246");
     await f.click("豆包");
     state.list.mockResolvedValueOnce({
       _tag: "Success",
@@ -213,11 +225,22 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
       state.change("active");
     });
     expect(state.list).toHaveBeenCalledTimes(3);
-    f.render(false);
+    await f.click(".246");
+    expect(f.container.textContent).not.toContain("豆包");
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(state.list).toHaveBeenCalledTimes(3);
+    await f.click(".246");
+    expect(f.container.textContent).toContain("豆包");
+    expect(f.container.textContent).not.toContain("更早的讨论");
+    await f.click("WorkBuddy");
+    expect(state.list).toHaveBeenCalledTimes(4);
+    f.render(false);
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(state.list).toHaveBeenCalledTimes(4);
   } finally {
     f.close();
   }
@@ -238,6 +261,7 @@ it("does not expose history without read access and does not open a pending-hist
       },
     });
     f.render();
+    await f.click(".246");
     await f.click("WorkBuddy");
     await f.click("昨天的讨论");
     expect(state.importSession).toHaveBeenCalledTimes(1);

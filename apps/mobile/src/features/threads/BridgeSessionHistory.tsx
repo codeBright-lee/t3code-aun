@@ -61,45 +61,65 @@ function EnvironmentHistory(props: {
 }) {
   const gt = useGT();
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
+  const [expanded, setExpanded] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState(props.projects[0]!.id);
   const project =
     props.projects.find((project) => project.id === selectedProjectId) ?? props.projects[0]!;
   const agents = readBridgeAgents(props.config.settings);
   if (!canRead || agents.length === 0) return null;
   return (
-    <View className="gap-1 px-3 py-2">
-      <AppText className="text-xs text-foreground-muted">
-        {gt`Shared agent history`} · {props.config.environment.label}
-      </AppText>
-      {props.projects.length > 1 ? (
-        <ListFilterMenu
-          label={project.title}
-          accessibilityLabel={gt`Project for imported conversations`}
-          active
-          actions={props.projects.map((project) => ({
-            id: project.id,
-            title: project.title,
-            state: project.id === selectedProjectId ? "on" : "off",
-          }))}
-          onSelect={(id) => {
-            const selected = props.projects.find((project) => project.id === id);
-            if (selected) setSelectedProjectId(selected.id);
-          }}
-        />
+    <View className="px-3">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+        className="min-h-11 flex-row items-center gap-2 px-2"
+      >
+        <AppText accessible={false} className="text-foreground-muted">
+          {expanded ? "▾" : "▸"}
+        </AppText>
+        <View className="min-w-0 flex-1">
+          <AppText className="font-t3-medium text-foreground" numberOfLines={1}>
+            {props.config.environment.label}
+          </AppText>
+          <AppText className="text-xs text-foreground-muted">{gt`Shared agent history`}</AppText>
+        </View>
+      </Pressable>
+      {expanded ? (
+        <View className="pb-1 pl-4">
+          {props.projects.length > 1 ? (
+            <View className="max-w-full self-start px-2 py-1">
+              <ListFilterMenu
+                label={project.title}
+                accessibilityLabel={gt`Project for imported conversations`}
+                actions={props.projects.map((candidate) => ({
+                  id: candidate.id,
+                  title: candidate.title,
+                  state: candidate.id === project.id ? "on" : "off",
+                }))}
+                onSelect={(id) => {
+                  const selected = props.projects.find((candidate) => candidate.id === id);
+                  if (selected) setSelectedProjectId(selected.id);
+                }}
+              />
+            </View>
+          ) : null}
+          {agents.map((agent) => (
+            <AgentHistory
+              key={JSON.stringify([agent.instanceId, agent.aid, project.id])}
+              agent={agent}
+              environmentId={props.environmentId}
+              project={project}
+              canList={props.config.providers.some(
+                (provider) =>
+                  provider.instanceId === agent.instanceId &&
+                  provider.nativeSessions?.canList === true,
+              )}
+              onOpenThread={props.onOpenThread}
+            />
+          ))}
+        </View>
       ) : null}
-      {agents.map((agent) => (
-        <AgentHistory
-          key={JSON.stringify([agent.instanceId, agent.aid, project.id])}
-          agent={agent}
-          environmentId={props.environmentId}
-          project={project}
-          canList={props.config.providers.some(
-            (provider) =>
-              provider.instanceId === agent.instanceId && provider.nativeSessions?.canList === true,
-          )}
-          onOpenThread={props.onOpenThread}
-        />
-      ))}
     </View>
   );
 }
@@ -246,7 +266,7 @@ function AgentHistory(props: {
           if (!expanded) void load();
           setExpanded((value) => !value);
         }}
-        className="min-h-12 flex-row items-center gap-2 px-2"
+        className="min-h-11 flex-row items-center gap-2 px-2"
       >
         <AppText className="text-foreground-muted">{expanded ? "▾" : "▸"}</AppText>
         <AppText className="font-t3-medium text-foreground">{props.agent.label}</AppText>
