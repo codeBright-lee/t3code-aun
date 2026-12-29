@@ -185,6 +185,9 @@ function AgentHistory(props: {
   const gt = useGT();
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const list = useAtomCommand(serverEnvironment.listAcpRegistrySessions, { reportFailure: false });
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const importSession = useAtomCommand(serverEnvironment.importAcpRegistrySession, {
     reportFailure: false,
   });
@@ -227,13 +230,44 @@ function AgentHistory(props: {
     await saveBridgeHistory(props.environmentId, props.cacheKey, next).catch(() => undefined);
   };
   const load = async (mode: "open" | "refresh" | "more") => {
-    if (request.current || importingRef.current || !props.canList) return;
+    if (request.current || importingRef.current) return;
     if (mode === "open" && directory && Date.now() - directory.fetchedAt < REFRESH_AFTER_MS) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setError(null);
     try {
+      if (!props.canList && mode === "refresh") {
+        const refreshed = await refreshProviders(
+          {
+            environmentId: props.environmentId,
+            input: {
+              instanceId: props.agent.instanceId,
+              cwd: props.project.workspaceRoot,
+              refreshModels: true,
+            },
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        if (refreshed._tag !== "Success") {
+          if (!isAtomCommandInterrupted(refreshed)) {
+            const failure = squashAtomCommandFailure(refreshed);
+            setError(
+              failure instanceof Error ? failure.message : gt`Could not load shared conversations.`,
+            );
+          }
+          return;
+        }
+        if (
+          !refreshed.value.providers.some(
+            (provider) =>
+              provider.instanceId === props.agent.instanceId &&
+              provider.nativeSessions?.canList === true,
+          )
+        )
+          return;
+      }
       if (mode === "open" && directory === null) {
         const cached = await readBridgeHistory(props.environmentId, props.cacheKey).catch(
           () => null,
@@ -244,6 +278,7 @@ function AgentHistory(props: {
           if (Date.now() - cached.fetchedAt < REFRESH_AFTER_MS) return;
         }
       }
+      if (!props.canList && mode !== "refresh") return;
       const more = mode === "more" && cursor !== null;
       const result = await list(
         {
@@ -289,7 +324,7 @@ function AgentHistory(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the external desktop directory only while this group and the app are visible
   useEffect(() => {
-    if (!expanded || !props.canList) return;
+    if (!expanded) return;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) refreshDirectory(true);
@@ -309,7 +344,7 @@ function AgentHistory(props: {
       request.current = null;
       importController.current?.abort();
     };
-  }, [expanded, props.canList]);
+  }, [expanded]);
 
   const open = async (session: BridgeHistorySession) => {
     if (importingRef.current) return;
@@ -421,18 +456,18 @@ function AgentHistory(props: {
       {expanded ? (
         <View className="gap-2 pb-3 pl-6">
           <AppText className="text-xs text-foreground-muted">{gt`Shows history currently readable on the shared desktop. Select a conversation to continue it.`}</AppText>
-          {!props.canList ? (
-            <AppText className="text-sm text-foreground-muted">{gt`Update Agent Bridge on this computer and refresh the provider connection to enable history.`}</AppText>
+          <Button
+            label={gt`Refresh`}
+            tone="text"
+            size="compact"
+            loading={loading}
+            disabled={importing !== null}
+            onPress={() => void load("refresh")}
+          />
+          {!props.canList && directory === null ? (
+            <AppText className="text-sm text-foreground-muted">{gt`History is not ready. Refresh to check this agent again.`}</AppText>
           ) : (
             <>
-              <Button
-                label={gt`Refresh`}
-                tone="text"
-                size="compact"
-                loading={loading}
-                disabled={importing !== null}
-                onPress={() => void load("refresh")}
-              />
               <ScrollView
                 nestedScrollEnabled
                 style={{ maxHeight: 320 }}

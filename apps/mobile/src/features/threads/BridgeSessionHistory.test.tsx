@@ -10,8 +10,10 @@ import { BridgeSessionHistory } from "./BridgeSessionHistory";
 
 const state = vi.hoisted(() => ({
   list: vi.fn(),
+  refreshProviders: vi.fn(),
   importSession: vi.fn(),
   allowed: true,
+  canList: true,
   appState: "active",
   change: (_state: string) => {},
   cache: new Map<string, unknown>(),
@@ -43,7 +45,7 @@ const config = {
   })),
 } as unknown as ServerConfig;
 const projects = [
-  { environmentId, id: ProjectId.make("project"), title: "AuN" },
+  { environmentId, id: ProjectId.make("project"), title: "AuN", workspaceRoot: "/project" },
 ] as unknown as EnvironmentProject[];
 const session = {
   sessionId: "native-session",
@@ -134,14 +136,35 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 vi.mock("../layout/workspace/ListFilterMenu", () => ({ ListFilterMenu: () => null }));
 vi.mock("../../state/entities", () => ({
-  useServerConfigs: () => new Map([[environmentId, config]]),
+  useServerConfigs: () =>
+    new Map([
+      [
+        environmentId,
+        {
+          ...config,
+          providers: config.providers.map((provider) => ({
+            ...provider,
+            nativeSessions: { canList: state.canList },
+          })),
+        },
+      ],
+    ]),
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => state.allowed }));
 vi.mock("../../state/server", () => ({
-  serverEnvironment: { listAcpRegistrySessions: "list", importAcpRegistrySession: "import" },
+  serverEnvironment: {
+    listAcpRegistrySessions: "list",
+    importAcpRegistrySession: "import",
+    refreshProviders: "refresh",
+  },
 }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: string) => (command === "list" ? state.list : state.importSession),
+  useAtomCommand: (command: string) =>
+    command === "list"
+      ? state.list
+      : command === "refresh"
+        ? state.refreshProviders
+        : state.importSession,
 }));
 vi.mock("../../persistence/bridge-session-history-cache", () => ({
   readBridgeHistory: async (id: string, key: string) => state.cache.get(`${id}:${key}`) ?? null,
@@ -155,8 +178,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
   state.allowed = true;
+  state.canList = true;
   state.appState = "active";
   state.cache.clear();
+  state.refreshProviders.mockReset().mockResolvedValue({
+    _tag: "Success",
+    value: { providers: config.providers },
+  });
   state.list
     .mockReset()
     .mockResolvedValue({ _tag: "Success", value: { sessions: [session], nextCursor: null } });
@@ -386,6 +414,40 @@ it("does not expose history without read access and does not open a pending-hist
     await f.click("昨天的讨论");
     expect(state.importSession).toHaveBeenCalledTimes(1);
     expect(f.open).toHaveBeenCalledWith({ environmentId, threadId: "imported" });
+  } finally {
+    f.close();
+  }
+});
+
+it("keeps refresh available and reprobes the agent when a restarted provider has not advertised history yet", async () => {
+  const f = fixture();
+  const refreshed = Promise.withResolvers<{
+    _tag: "Success";
+    value: { providers: typeof config.providers };
+  }>();
+  try {
+    state.canList = false;
+    state.refreshProviders.mockReturnValueOnce(refreshed.promise);
+    f.render();
+    await f.click(".246");
+    await f.click("豆包");
+    expect(state.list).not.toHaveBeenCalled();
+    await f.click("Refresh");
+    expect(state.refreshProviders).toHaveBeenCalledWith(
+      {
+        environmentId,
+        input: { instanceId: "doubao", cwd: projects[0]!.workspaceRoot, refreshModels: true },
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    state.canList = true;
+    f.render();
+    expect(state.refreshProviders.mock.calls[0]![1].signal.aborted).toBe(false);
+    await act(async () => {
+      refreshed.resolve({ _tag: "Success", value: { providers: config.providers } });
+    });
+    expect(f.container.textContent).toContain("昨天的讨论");
+    expect(state.list).toHaveBeenCalledTimes(1);
   } finally {
     f.close();
   }
