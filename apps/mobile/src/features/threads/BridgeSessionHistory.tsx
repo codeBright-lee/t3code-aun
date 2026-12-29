@@ -7,22 +7,45 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  type AcpRegistrySession,
   type EnvironmentId,
   type ServerConfig,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { AppState, Pressable, View } from "react-native";
+import {
+  AppState,
+  Pressable,
+  ScrollView,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { useNowMinuteMs } from "../../lib/clock";
+import {
+  readBridgeHistory,
+  saveBridgeHistory,
+  type BridgeHistoryDirectory,
+  type BridgeHistorySession,
+} from "../../persistence/bridge-session-history-cache";
 import { useServerConfigs } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import type { OpenThread } from "../home/HostPressurePill";
+
+const PAGE_SIZE = 12;
+const REFRESH_AFTER_MS = 5 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+function updatedTime(session: BridgeHistorySession): number {
+  const time = session.updatedAt === null ? NaN : Date.parse(session.updatedAt);
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+}
 
 export function BridgeSessionHistory(props: {
   readonly visible: boolean;
@@ -65,6 +88,8 @@ function EnvironmentHistory(props: {
   const [selectedProjectId, setSelectedProjectId] = useState(props.projects[0]!.id);
   const project =
     props.projects.find((project) => project.id === selectedProjectId) ?? props.projects[0]!;
+  const settleAfterDays = resolveProjectSettings(props.config.settings, project.id).settings
+    .sidebarAutoSettleAfterDays;
   const agents = readBridgeAgents(props.config.settings);
   if (!canRead || agents.length === 0) return null;
   return (
@@ -104,20 +129,30 @@ function EnvironmentHistory(props: {
               />
             </View>
           ) : null}
-          {agents.map((agent) => (
-            <AgentHistory
-              key={JSON.stringify([agent.instanceId, agent.aid, project.id])}
-              agent={agent}
-              environmentId={props.environmentId}
-              project={project}
-              canList={props.config.providers.some(
-                (provider) =>
-                  provider.instanceId === agent.instanceId &&
-                  provider.nativeSessions?.canList === true,
-              )}
-              onOpenThread={props.onOpenThread}
-            />
-          ))}
+          {agents.map((agent) => {
+            const cacheKey = JSON.stringify([
+              agent.instanceId,
+              agent.aid,
+              project.id,
+              project.workspaceRoot,
+            ]);
+            return (
+              <AgentHistory
+                key={cacheKey}
+                cacheKey={cacheKey}
+                agent={agent}
+                environmentId={props.environmentId}
+                project={project}
+                settleAfterDays={settleAfterDays}
+                canList={props.config.providers.some(
+                  (provider) =>
+                    provider.instanceId === agent.instanceId &&
+                    provider.nativeSessions?.canList === true,
+                )}
+                onOpenThread={props.onOpenThread}
+              />
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -126,8 +161,10 @@ function EnvironmentHistory(props: {
 
 function AgentHistory(props: {
   readonly agent: BridgeAgent;
+  readonly cacheKey: string;
   readonly environmentId: EnvironmentId;
   readonly project: EnvironmentProject;
+  readonly settleAfterDays: number | null;
   readonly canList: boolean;
   readonly onOpenThread: OpenThread;
 }) {
@@ -138,37 +175,86 @@ function AgentHistory(props: {
     reportFailure: false,
   });
   const [expanded, setExpanded] = useState(false);
-  const [sessions, setSessions] = useState<ReadonlyArray<AcpRegistrySession>>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [directory, setDirectory] = useState<BridgeHistoryDirectory | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [showSettled, setShowSettled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const importingRef = useRef(false);
   const importController = useRef<AbortController | null>(null);
+  const endReached = useRef(false);
+  const now = useNowMinuteMs(expanded);
+  const settleBefore =
+    props.settleAfterDays === null
+      ? Number.NEGATIVE_INFINITY
+      : now - props.settleAfterDays * DAY_MS;
+  const sessions = directory?.sessions ?? [];
+  const isSettled = (session: BridgeHistorySession) => {
+    const time = updatedTime(session);
+    return time !== Number.NEGATIVE_INFINITY && time < settleBefore;
+  };
+  const settled = sessions.filter(isSettled);
+  const recent = sessions.filter((session) => !isSettled(session));
+  const visibleRecent = recent.slice(0, visibleCount);
+  const visibleSettled = showSettled ? settled.slice(0, visibleCount) : [];
+  const cursor = directory?.cursor ?? null;
+  const hasMore =
+    visibleCount < recent.length ||
+    cursor !== null ||
+    (showSettled && visibleCount < settled.length);
 
-  const load = async (more = false) => {
+  const remember = async (next: BridgeHistoryDirectory) => {
+    setDirectory(next);
+    await saveBridgeHistory(props.environmentId, props.cacheKey, next).catch(() => undefined);
+  };
+  const load = async (mode: "open" | "refresh" | "more") => {
     if (request.current || importingRef.current || !props.canList) return;
+    if (mode === "open" && directory && Date.now() - directory.fetchedAt < REFRESH_AFTER_MS) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setError(null);
     try {
+      if (mode === "open" && directory === null) {
+        const cached = await readBridgeHistory(props.environmentId, props.cacheKey).catch(
+          () => null,
+        );
+        if (controller.signal.aborted) return;
+        if (cached !== null) {
+          setDirectory(cached);
+          if (Date.now() - cached.fetchedAt < REFRESH_AFTER_MS) return;
+        }
+      }
+      const more = mode === "more" && cursor !== null;
       const result = await list(
         {
           environmentId: props.environmentId,
           input: {
             instanceId: props.agent.instanceId,
             projectId: props.project.id,
-            ...(more && cursor !== null ? { cursor } : {}),
+            ...(more ? { cursor } : {}),
           },
         },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
       if (result._tag === "Success") {
-        setSessions(result.value.sessions);
-        setCursor(result.value.longNextCursor ?? result.value.nextCursor);
+        const merged = new Map(
+          (more ? sessions : []).map((session) => [session.sessionId, session]),
+        );
+        for (const session of result.value.sessions) merged.set(session.sessionId, session);
+        const nextCursor = result.value.longNextCursor ?? result.value.nextCursor;
+        if (more) setVisibleCount((count) => count + PAGE_SIZE);
+        await remember({
+          sessions: [...merged.values()].sort((left, right) => {
+            const difference = updatedTime(right) - updatedTime(left);
+            return Number.isNaN(difference) ? 0 : difference;
+          }),
+          cursor: more && nextCursor === cursor ? null : nextCursor,
+          fetchedAt: more ? directory!.fetchedAt : Date.now(),
+        });
       } else if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
         setError(
@@ -181,12 +267,12 @@ function AgentHistory(props: {
     }
   };
   const refreshDirectory = useEffectEvent(() => {
-    void load();
+    if (visibleCount <= PAGE_SIZE && !showSettled) void load("open");
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the external desktop directory only while this group and the app are visible
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || !props.canList) return;
     const refresh = () => {
       if (AppState.currentState === "active") refreshDirectory();
     };
@@ -201,9 +287,9 @@ function AgentHistory(props: {
       request.current = null;
       importController.current?.abort();
     };
-  }, [expanded]);
+  }, [expanded, props.canList]);
 
-  const open = async (session: AcpRegistrySession) => {
+  const open = async (session: BridgeHistorySession) => {
     if (importingRef.current) return;
     if (session.importedThreadId && !session.nativeHistoryPending) {
       props.onOpenThread({
@@ -213,6 +299,9 @@ function AgentHistory(props: {
       return;
     }
     const controller = new AbortController();
+    request.current?.abort();
+    request.current = null;
+    setLoading(false);
     importingRef.current = true;
     importController.current = controller;
     setImporting(session.sessionId);
@@ -233,13 +322,16 @@ function AgentHistory(props: {
       );
       if (controller.signal.aborted) return;
       if (result._tag === "Success") {
-        setSessions((previous) =>
-          previous.map((item) =>
-            item.sessionId === session.sessionId
-              ? { ...item, importedThreadId: result.value.threadId, nativeHistoryPending: false }
-              : item,
-          ),
-        );
+        if (directory !== null) {
+          void remember({
+            ...directory,
+            sessions: directory.sessions.map((item) =>
+              item.sessionId === session.sessionId
+                ? { ...item, importedThreadId: result.value.threadId, nativeHistoryPending: false }
+                : item,
+            ),
+          });
+        }
         props.onOpenThread({ environmentId: props.environmentId, threadId: result.value.threadId });
       } else if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
@@ -256,6 +348,38 @@ function AgentHistory(props: {
     }
   };
 
+  const showMore = () => {
+    if (visibleCount < recent.length || (showSettled && visibleCount < settled.length)) {
+      setVisibleCount((count) => count + PAGE_SIZE);
+    } else if (cursor !== null) {
+      void load("more");
+    }
+  };
+  const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    const atEnd = contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
+    if (!atEnd) {
+      endReached.current = false;
+    } else if (!endReached.current && !loading && importing === null && !error) {
+      endReached.current = true;
+      showMore();
+    }
+  };
+  const sessionButton = (session: BridgeHistorySession) => (
+    <Button
+      key={session.sessionId}
+      label={session.title ?? gt`Untitled conversation`}
+      tone="text"
+      fullWidth
+      loading={importing === session.sessionId}
+      disabled={
+        importing !== null ||
+        (!canOperate && (!session.importedThreadId || session.nativeHistoryPending === true))
+      }
+      onPress={() => void open(session)}
+    />
+  );
+
   return (
     <View>
       <Pressable
@@ -263,7 +387,11 @@ function AgentHistory(props: {
         accessibilityState={{ expanded }}
         accessibilityLabel={props.agent.label}
         onPress={() => {
-          if (!expanded) void load();
+          if (expanded) setLoading(false);
+          else {
+            endReached.current = false;
+            void load("open");
+          }
           setExpanded((value) => !value);
         }}
         className="min-h-11 flex-row items-center gap-2 px-2"
@@ -284,34 +412,43 @@ function AgentHistory(props: {
                 size="compact"
                 loading={loading}
                 disabled={importing !== null}
-                onPress={() => void load()}
+                onPress={() => void load("refresh")}
               />
-              {sessions.slice(0, 100).map((session) => (
-                <Button
-                  key={session.sessionId}
-                  label={session.title ?? gt`Untitled conversation`}
-                  tone="text"
-                  fullWidth
-                  loading={importing === session.sessionId}
-                  disabled={
-                    loading ||
-                    importing !== null ||
-                    (!canOperate &&
-                      (!session.importedThreadId || session.nativeHistoryPending === true))
-                  }
-                  onPress={() => void open(session)}
-                />
-              ))}
+              <ScrollView
+                nestedScrollEnabled
+                style={{ maxHeight: 320 }}
+                keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={100}
+                onScroll={onScroll}
+              >
+                {visibleRecent.map(sessionButton)}
+                {settled.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showSettled }}
+                    className="min-h-11 flex-row items-center gap-2 px-2"
+                    onPress={() => setShowSettled((value) => !value)}
+                  >
+                    <AppText accessible={false} className="text-foreground-muted">
+                      {showSettled ? "▾" : "▸"}
+                    </AppText>
+                    <AppText className="text-sm text-foreground-muted">
+                      {gt({ context: "thread list section" })`Settled`} ({settled.length})
+                    </AppText>
+                  </Pressable>
+                ) : null}
+                {visibleSettled.map(sessionButton)}
+                {hasMore ? (
+                  <Button
+                    label={gt`Next page`}
+                    tone="text"
+                    disabled={loading || importing !== null}
+                    onPress={showMore}
+                  />
+                ) : null}
+              </ScrollView>
               {!loading && sessions.length === 0 && !error ? (
                 <AppText className="text-sm text-foreground-muted">{gt`No readable conversations. Open the history list on the shared desktop, then refresh.`}</AppText>
-              ) : null}
-              {cursor !== null ? (
-                <Button
-                  label={gt`Next page`}
-                  tone="text"
-                  disabled={loading || importing !== null}
-                  onPress={() => void load(true)}
-                />
               ) : null}
             </>
           )}

@@ -12,11 +12,15 @@ const state = vi.hoisted(() => ({
   allowed: true,
   appState: "active",
   change: (_state: string) => {},
+  cache: new Map<string, unknown>(),
 }));
 const environmentId = EnvironmentId.make("desktop-246");
 const config = {
   environment: { label: ".246" },
   settings: {
+    projectSettingsOverrides: {},
+    projectSettingsFolded: false,
+    sidebarAutoSettleAfterDays: 7,
     providerInstances: Object.fromEntries(
       ["doubao", "workbuddy"].map((name) => [
         name,
@@ -47,6 +51,7 @@ const session = {
   updatedAt: null,
   importedThreadId: null,
 };
+const now = new Date("2026-12-29T12:00:00Z");
 
 vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -82,6 +87,28 @@ vi.mock("react-native", () => ({
       };
     },
   },
+  ScrollView: ({
+    children,
+    onScroll,
+  }: {
+    children?: ReactNode;
+    onScroll?: (event: unknown) => void;
+  }) => (
+    <div
+      data-bridge-scroll
+      onScroll={() =>
+        onScroll?.({
+          nativeEvent: {
+            contentOffset: { y: 200 },
+            contentSize: { height: 500 },
+            layoutMeasurement: { height: 320 },
+          },
+        })
+      }
+    >
+      {children}
+    </div>
+  ),
 }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -114,12 +141,20 @@ vi.mock("../../state/server", () => ({
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: string) => (command === "list" ? state.list : state.importSession),
 }));
+vi.mock("../../persistence/bridge-session-history-cache", () => ({
+  readBridgeHistory: async (id: string, key: string) => state.cache.get(`${id}:${key}`) ?? null,
+  saveBridgeHistory: async (id: string, key: string, value: unknown) => {
+    state.cache.set(`${id}:${key}`, value);
+  },
+}));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
+  vi.setSystemTime(now);
   state.allowed = true;
   state.appState = "active";
+  state.cache.clear();
   state.list
     .mockReset()
     .mockResolvedValue({ _tag: "Success", value: { sessions: [session], nextCursor: null } });
@@ -214,7 +249,7 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
     await f.click("Next page");
     expect(state.list.mock.calls[1]![0].input.cursor).toBe("page2");
     expect(f.container.textContent).toContain("更早的讨论");
-    expect(f.container.textContent).not.toContain("昨天的讨论");
+    expect(f.container.textContent).toContain("昨天的讨论");
     state.appState = "background";
     await act(async () => {
       vi.advanceTimersByTime(30_000);
@@ -224,23 +259,81 @@ it("refreshes only an expanded foreground group, stops hidden polling, and follo
     await act(async () => {
       state.change("active");
     });
-    expect(state.list).toHaveBeenCalledTimes(3);
+    expect(state.list).toHaveBeenCalledTimes(2);
     await f.click(".246");
     expect(f.container.textContent).not.toContain("豆包");
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(state.list).toHaveBeenCalledTimes(3);
+    expect(state.list).toHaveBeenCalledTimes(2);
     await f.click(".246");
     expect(f.container.textContent).toContain("豆包");
-    expect(f.container.textContent).not.toContain("更早的讨论");
+    await f.click("豆包");
+    expect(f.container.textContent).toContain("更早的讨论");
     await f.click("WorkBuddy");
-    expect(state.list).toHaveBeenCalledTimes(4);
+    expect(state.list).toHaveBeenCalledTimes(3);
     f.render(false);
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(state.list).toHaveBeenCalledTimes(4);
+    expect(state.list).toHaveBeenCalledTimes(3);
+  } finally {
+    f.close();
+  }
+});
+
+it("sorts recent conversations newest first and folds older conversations under Settled", async () => {
+  const f = fixture();
+  const old = "2026-12-21T12:00:00Z";
+  const recent = "2026-12-29T11:59:00Z";
+  try {
+    state.list.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        sessions: [
+          { ...session, sessionId: "old", title: "较早", updatedAt: old },
+          { ...session, sessionId: "new", title: "最新", updatedAt: recent },
+        ],
+        nextCursor: null,
+      },
+    });
+    f.render();
+    await f.click(".246");
+    await f.click("豆包");
+    const buttons = [...f.container.querySelectorAll("button")];
+    expect(buttons.findIndex((button) => button.textContent === "最新")).toBeLessThan(
+      buttons.findIndex((button) => button.textContent?.includes("Settled")),
+    );
+    expect(f.container.textContent).not.toContain("较早");
+    await f.click("Settled");
+    expect(f.container.textContent).toContain("较早");
+  } finally {
+    f.close();
+  }
+});
+
+it("loads the next host page when scrolling to the bottom of the history list", async () => {
+  const f = fixture();
+  try {
+    state.list.mockResolvedValueOnce({
+      _tag: "Success",
+      value: { sessions: [session], nextCursor: "page2" },
+    });
+    state.list.mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        sessions: [{ ...session, sessionId: "second", title: "第二页" }],
+        nextCursor: null,
+      },
+    });
+    f.render();
+    await f.click(".246");
+    await f.click("豆包");
+    const scroll = f.container.querySelector("[data-bridge-scroll]");
+    expect(scroll).not.toBeNull();
+    await act(async () => scroll!.dispatchEvent(new Event("scroll", { bubbles: true })));
+    expect(state.list.mock.calls[1]![0].input.cursor).toBe("page2");
+    expect(f.container.textContent).toContain("第二页");
   } finally {
     f.close();
   }
