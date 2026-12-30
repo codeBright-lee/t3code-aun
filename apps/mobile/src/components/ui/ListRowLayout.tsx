@@ -12,6 +12,7 @@ export interface ListRowContentProps {
   readonly label: string;
   readonly description?: string;
   readonly detail?: string;
+  readonly badgeCount?: number;
   /** Rich secondary content under the description, such as scores with emphasized values. */
   readonly meta?: ReactNode;
   readonly disabled?: boolean;
@@ -23,6 +24,7 @@ export function ListRowLayout({
   label,
   description,
   detail,
+  badgeCount,
   meta,
   disabled,
   accessory,
@@ -79,6 +81,13 @@ export function ListRowLayout({
         >
           {detail}
         </AppText>
+      ) : null}
+      {badgeCount !== undefined && badgeCount > 0 ? (
+        <View className="min-w-6 items-center justify-center rounded-full bg-danger-foreground px-1.5 py-0.5">
+          <AppText textRole="footnote" className="font-t3-medium text-danger">
+            {badgeCount}
+          </AppText>
+        </View>
       ) : null}
       {accessory}
     </View>

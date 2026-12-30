@@ -175,8 +175,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const gt = useGT();
   const m = useMessages();
   const [friendsOpen, setFriendsOpen] = useState(false);
-  const friendRoutes = useSyncExternalStore(aunFriends.subscribe, aunFriends.getSnapshot);
-  const friendRequestCount = friendRoutes.reduce((sum, route) => sum + route.requests.length, 0);
+  const friendRequestCount = useSyncExternalStore(aunFriends.subscribe, aunFriends.getPendingCount);
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -196,8 +195,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
             id: "AunFriends",
             icon: "person.crop.circle",
             label: gt`好友与申请`,
-            value: friendRequestCount > 0 ? `${friendRequestCount}` : undefined,
-            valuePosition: "trailing",
+            badgeCount: friendRequestCount,
             onPress: () => setFriendsOpen(true),
           },
         ]

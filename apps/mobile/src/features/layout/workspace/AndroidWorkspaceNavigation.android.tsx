@@ -6,6 +6,7 @@ import {
 import { requireNativeView } from "expo";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation } from "@react-navigation/native";
+import { useSyncExternalStore } from "react";
 import {
   Keyboard,
   processColor,
@@ -26,6 +27,7 @@ import {
   type AndroidWorkspaceNavigationTab,
 } from "./android-workspace-tabs";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
+import { aunFriends } from "../../connection/aun-sharing/service";
 import { useSoftKeyboardShowing } from "../../keyboard/useSoftKeyboardShowing";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
@@ -44,6 +46,7 @@ interface NativeNavigationProps extends ViewProps {
   readonly expandedTabTitles: Readonly<Record<string, string>>;
   readonly newThreadTitle: string;
   readonly selectedTab: AndroidWorkspaceNavigationTab;
+  readonly settingsBadgeCount: number;
   readonly dark: boolean;
   readonly textScale: number;
   readonly newEnabled: boolean;
@@ -87,6 +90,7 @@ export function AndroidWorkspaceNavigation(props: {
   readonly onOverlayChange?: (overlay: boolean) => void;
 }) {
   const workspace = useWorkspaceTabs()!;
+  const friendRequestCount = useSyncExternalStore(aunFriends.subscribe, aunFriends.getPendingCount);
   const gt = useGT();
   const m = useMessages();
   const order = useNavigationTabOrder();
@@ -140,6 +144,7 @@ export function AndroidWorkspaceNavigation(props: {
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
         newThreadTitle={gt`New thread`}
         selectedTab={selectedTab}
+        settingsBadgeCount={friendRequestCount}
         dark={themeAppearance === "dark"}
         textScale={scale}
         newEnabled={connectionState.hasConnections}

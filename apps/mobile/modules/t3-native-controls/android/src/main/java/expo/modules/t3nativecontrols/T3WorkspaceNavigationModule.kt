@@ -22,7 +22,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -80,6 +83,9 @@ class T3WorkspaceNavigationModule : Module() {
       }
       Prop("selectedTab") { view: T3WorkspaceNavigationView, value: String ->
         view.selectedTab = value
+      }
+      Prop("settingsBadgeCount") { view: T3WorkspaceNavigationView, value: Int ->
+        view.settingsBadgeCount = value
       }
       Prop("floating") { view: T3WorkspaceNavigationView, value: Boolean ->
         view.floating = value
@@ -140,6 +146,7 @@ class T3WorkspaceNavigationView(
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
   var newThreadTitle by mutableStateOf("New thread")
   var selectedTab by mutableStateOf("threads")
+  var settingsBadgeCount by mutableStateOf(0)
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)
   var dark by mutableStateOf(false)
@@ -201,7 +208,7 @@ class T3WorkspaceNavigationView(
                   NavigationBarItem(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = { Icon(tabIconPainter(tab), contentDescription = null) },
+                    icon = { tabIcon(tab) },
                     label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
@@ -251,9 +258,8 @@ class T3WorkspaceNavigationView(
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              tabIconPainter(tab),
-              contentDescription = null,
+            tabIcon(
+              tab,
               modifier = Modifier.size((24 * textScale).dp),
               tint = tint,
             )
@@ -410,7 +416,7 @@ class T3WorkspaceNavigationView(
         Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(tabIconPainter(tab), contentDescription = null, tint = tint)
+        tabIcon(tab, tint = tint)
         Text(
           title,
           Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
@@ -421,6 +427,17 @@ class T3WorkspaceNavigationView(
           softWrap = false,
         )
       }
+    }
+  }
+
+  @Composable
+  private fun tabIcon(tab: String, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
+    BadgedBox(badge = {
+      if (tab == "settings" && settingsBadgeCount > 0) {
+        Badge { Text(settingsBadgeCount.toString()) }
+      }
+    }) {
+      Icon(tabIconPainter(tab), contentDescription = null, modifier = modifier, tint = tint)
     }
   }
 

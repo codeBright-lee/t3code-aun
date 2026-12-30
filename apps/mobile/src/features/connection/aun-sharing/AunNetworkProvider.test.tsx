@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 const harness = vi.hoisted(() => ({
   listeners: new Set<(state: string) => void>(),
   restore: vi.fn(async () => {}),
+  syncAll: vi.fn(async () => {}),
   reportError: vi.fn(),
 }));
 vi.mock("react-native", () => ({
@@ -19,6 +20,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("./service", () => ({
   aunRoutes: { restore: harness.restore, reportError: harness.reportError },
+  aunFriends: { syncAll: harness.syncAll },
 }));
 vi.mock("./AunSdkHost", () => ({ AunSdkHost: () => null }));
 
@@ -35,14 +37,18 @@ it("仅 Android 在返回前台时恢复路由，重复前台通知不重连且�
       return;
     }
     expect(harness.restore).toHaveBeenCalledTimes(1);
+    expect(harness.syncAll).toHaveBeenCalledTimes(1);
     const move = (state: string) => {
       for (const listener of harness.listeners) listener(state);
     };
     move("background");
     expect(harness.restore).toHaveBeenCalledTimes(1);
-    move("active");
-    move("active");
+    await act(async () => {
+      move("active");
+      move("active");
+    });
     expect(harness.restore).toHaveBeenCalledTimes(2);
+    expect(harness.syncAll).toHaveBeenCalledTimes(2);
 
     const error = new Error("网关暂不可用");
     harness.restore.mockRejectedValueOnce(error);
@@ -51,6 +57,7 @@ it("仅 Android 在返回前台时恢复路由，重复前台通知不重连且�
       move("active");
     });
     expect(harness.reportError).toHaveBeenCalledWith(error);
+    expect(harness.syncAll).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
   }
