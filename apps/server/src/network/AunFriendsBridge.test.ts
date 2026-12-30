@@ -61,6 +61,8 @@ it("reads the authoritative desktop pending list through the fixed CLI", async (
       request,
       { ...request, id: "expired", expiresAt: 1 },
       { ...request, id: "done", state: "approved" },
+      { ...request, id: "no", state: "rejected", createdAt: 2 },
+      { ...request, id: "invalid", state: "invalidated" },
     ],
   };
   const f = await fixture(
@@ -77,6 +79,18 @@ it("reads the authoritative desktop pending list through the fixed CLI", async (
       ],
     });
     if (result.kind === "snapshot") expect(result.requests).toHaveLength(1);
+    expect(result).not.toHaveProperty("history");
+    await expect(
+      runDesktopFriendOperation(f.config, { ...sync, includeHistory: true }, 1000),
+    ).resolves.toMatchObject({
+      requests: [{ requestId: "invite-1", state: "pending" }],
+      history: [
+        { aid: decision.aid, requestId: "no", state: "rejected" },
+        { aid: decision.aid, requestId: "expired", state: "expired" },
+        { aid: decision.aid, requestId: "done", state: "approved" },
+        { aid: decision.aid, requestId: "invalid", state: "invalidated" },
+      ],
+    });
   } finally {
     await f.close();
   }

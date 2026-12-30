@@ -307,15 +307,21 @@ export async function startAunHost(options: HostOptions) {
                 current();
                 if (!connected || !allowed.has(peer.aid))
                   throw new Error("好友共享连接已断开或撤销");
+                const payload = (() => {
+                  if (response.kind !== "snapshot") return response;
+                  const { requests, history, ...snapshot } = response;
+                  return {
+                    ...snapshot,
+                    requests: [...requests],
+                    ...(history && { history: [...history] }),
+                  };
+                })();
                 const result = await client!.call(
                   "message.send",
                   {
                     to: peer.aid,
                     device_id: peer.deviceId,
-                    payload:
-                      response.kind === "snapshot"
-                        ? { ...response, requests: [...response.requests] }
-                        : response,
+                    payload,
                     encrypt: true,
                     ttl: 30,
                     need_render: false,

@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import {
   AunFriendRequest,
+  isAunFriendHistory,
   type AunFriendCommand,
   type AunFriendResponse,
 } from "@t3tools/contracts";
@@ -122,17 +123,21 @@ export async function runDesktopFriendOperation(
     return { type, v, id, kind: "result", state: result.state };
   }
   const listing = decodeListing(data);
-  const requests = listing.agents.flatMap((agent) =>
+  const records = listing.agents.flatMap((agent) =>
     !agent.error && agent.canApprove && agent.ownerAid
       ? agent.requests
           .filter(
             (request) =>
               request.state === "processing" ||
-              (request.state === "pending" && request.expiresAt > now),
+              (request.state === "pending" &&
+                (request.expiresAt > now || command.includeHistory)) ||
+              (command.includeHistory &&
+                ["approved", "rejected", "expired", "invalidated"].includes(request.state)),
           )
           .map((request) =>
             decodeRequest({
-              state: request.state,
+              state:
+                request.state === "pending" && request.expiresAt <= now ? "expired" : request.state,
               aid: agent.aid,
               label: (agent.label ?? agent.aid).slice(0, 256),
               ownerAid: agent.ownerAid,
@@ -146,11 +151,23 @@ export async function runDesktopFriendOperation(
           )
       : [],
   );
+  const requests = records.filter((request) => !isAunFriendHistory(request));
   if (requests.length > 256) throw new Error("桌面待处理好友申请超过手机显示上限");
   const response = { type, v, id, kind: "snapshot" as const, requests };
-  if (Buffer.byteLength(JSON.stringify(response)) > 120000)
-    throw new Error("桌面好友列表超过共享消息上限，请在桌面处理部分申请后再同步");
-  return response;
+  const bytes = Buffer.byteLength(JSON.stringify(response));
+  if (bytes > 120000) throw new Error("桌面好友列表超过共享消息上限，请在桌面处理部分申请后再同步");
+  if (!command.includeHistory) return response;
+  const history = records.filter(isAunFriendHistory).sort((a, b) => b.createdAt - a.createdAt);
+  // Keep the full pending list; older history yields when the shared message reaches its limit.
+  let available = 120000 - bytes - Buffer.byteLength(',"history":[]');
+  if (available < 0) return response;
+  let limit = 0;
+  for (const request of history.slice(0, 256)) {
+    available -= Buffer.byteLength(JSON.stringify(request)) + (limit === 0 ? 0 : 1);
+    if (available < 0) break;
+    limit++;
+  }
+  return { ...response, history: history.slice(0, limit) };
 }
 
 class DesktopFriendOperationError extends Schema.TaggedError<
