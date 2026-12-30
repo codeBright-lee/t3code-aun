@@ -407,7 +407,12 @@ export async function startAunHost(options: HostOptions) {
           tunnel?.close();
           tunnel = undefined;
           for (const socket of sockets) socket.destroy();
-          report("connecting");
+          if (state.state === "connection_failed")
+            report(
+              "error",
+              typeof state.error === "string" ? state.error : "AUN Gateway connection failed",
+            );
+          else report("connecting");
         }
       }),
     );

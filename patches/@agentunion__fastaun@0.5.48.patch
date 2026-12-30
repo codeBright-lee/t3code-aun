@@ -1,0 +1,25 @@
+diff --git a/dist/errors.js b/dist/errors.js
+--- a/dist/errors.js
++++ b/dist/errors.js
+@@ -193,7 +193,8 @@
+ function isTransientGatewayDegradedError(message) {
+     const text = message.trim().toLowerCase();
+     return text.includes('gateway service degraded')
+-        || text.includes('certificate not loaded');
++        || text.includes('certificate not loaded')
++        || (text.includes('service plane unavailable for ') && /:\s*no_service$/.test(text));
+ }
+ function remoteErrorMessage(code) {
+     const descriptions = {
+diff --git a/dist/client.js b/dist/client.js
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -8160,7 +8160,7 @@
+                 || message.includes('gateway traffic target changed')) {
+                 return true;
+             }
+-            return false;
++            return error.retryable;
+         }
+         if (error instanceof PermissionError
+             || error instanceof ValidationError || error instanceof StateError) {

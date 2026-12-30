@@ -403,6 +403,7 @@ packageExtensionsChecksum: sha256-yxo/5FjhTxEeNg9rZL5F0PY4tE78VxQD7UlTpg/UAhI=
 pnpmfileChecksum: sha256-G0L7+qfid3Wo9BlLIlMyF/+fqBnAnqHKSe0HlWAtlg8=
 
 patchedDependencies:
+  '@agentunion/fastaun@0.5.48': 9b558c690b2b085d4dd284e832c1906efa7c15f0685e8a8920a0b056f307636d
   '@alchemy.run/test@2.0.0-beta.85': 29c0539ea71d9cc372f0b16558640599beb9bc609605feb2a493da268d72713e
   '@clerk/expo-native-components@0.4.8': 7a808b92da8460750b85818552e13be3fb73d111691c7db76965970351e124e4
   '@cursor/sdk@1.5.4': 2f38a1db81226ba2173155dfd3bc94d22a9f147b9f834305287edd16622a191e
@@ -924,7 +925,7 @@ importers:
     dependencies:
       '@agentunion/fastaun':
         specifier: 0.5.48
-        version: 0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+        version: 0.5.48(patch_hash=9b558c690b2b085d4dd284e832c1906efa7c15f0685e8a8920a0b056f307636d)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.321
         version: 0.3.321(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
@@ -1794,7 +1795,7 @@ importers:
     dependencies:
       '@agentunion/fastaun':
         specifier: 0.5.48
-        version: 0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+        version: 0.5.48(patch_hash=9b558c690b2b085d4dd284e832c1906efa7c15f0685e8a8920a0b056f307636d)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -14974,7 +14975,7 @@ snapshots:
       '@noble/curves': 2.4.0
       yaml: 2.9.0
 
-  '@agentunion/fastaun@0.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
+  '@agentunion/fastaun@0.5.48(patch_hash=9b558c690b2b085d4dd284e832c1906efa7c15f0685e8a8920a0b056f307636d)(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
     dependencies:
       '@noble/curves': 2.4.0
       imapflow: 2.11.0

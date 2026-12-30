@@ -83,6 +83,32 @@ async function backend(listener: (socket: NodeNet.Socket) => void) {
 }
 
 describe("AUN fixed Linux backend", () => {
+  it("reports terminal connection failures instead of staying connecting, and clears errors on recovery", async () => {
+    sdk.handlers.clear();
+    const onStatus = vi.fn();
+    const host = await startAunHost({ ...options, port: 54321, onStatus });
+    try {
+      const stateChanged = sdk.handlers.get("state_change")!;
+      await stateChanged({ state: "retry_backoff", error: "CA temporarily unavailable" });
+      expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state: "connecting" }));
+      await stateChanged({ state: "connection_failed", error: "Gateway rejected the connection" });
+      expect(onStatus).toHaveBeenLastCalledWith({
+        state: "error",
+        aid: options.aid,
+        deviceId: "linux-device",
+        error: "Gateway rejected the connection",
+      });
+      await stateChanged({ state: "ready" });
+      expect(onStatus).toHaveBeenLastCalledWith({
+        state: "ready",
+        aid: options.aid,
+        deviceId: "linux-device",
+      });
+    } finally {
+      await host.close();
+    }
+  });
+
   it.each([true, false])("forwards authorized text messages (encrypted: %s)", async (encrypted) => {
     sdk.handlers.clear();
     sdk.send.mockReset();
